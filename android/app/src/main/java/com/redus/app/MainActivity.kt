@@ -428,6 +428,10 @@ private fun RedusApp(demoRootFile: File) {
                             val created = HostSession.createStarterProject(context, name, port)
                             showMessage("Created ${created.name} (:$port)")
                         },
+                        onCreateRustProject = { name, port ->
+                            val created = HostSession.createRustProject(context, name, port)
+                            showMessage("Created Rust API ${created.name} (:$port)")
+                        },
                         onImportFolder = { folderPicker.launch(null) },
                         onCloneRepo = { url, branch, port ->
                             if (HostSession.isBusy) return@ProjectsScreen
