@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum HostError {
-    #[error("could not bind local HTTP server: {0}")]
+    #[error("could not bind HTTP server: {0}")]
     Bind(#[from] std::io::Error),
     #[error("host thread could not be started")]
     Thread,
@@ -25,14 +25,15 @@ pub struct StaticHost {
 }
 
 impl StaticHost {
-    /// Starts a static file server bound to loopback only.
-    pub fn start(root: impl AsRef<Path>, port: u16) -> Result<Self, HostError> {
+    /// Starts a static file server. LAN access is deliberately opt-in.
+    pub fn start(root: impl AsRef<Path>, port: u16, allow_lan: bool) -> Result<Self, HostError> {
         let root = fs::canonicalize(root).map_err(|_| HostError::InvalidRoot)?;
         if !root.is_dir() {
             return Err(HostError::InvalidRoot);
         }
 
-        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        let bind_ip = if allow_lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
+        let listener = TcpListener::bind((bind_ip, port))?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -53,11 +54,7 @@ impl StaticHost {
             })
             .map_err(|_| HostError::Thread)?;
 
-        Ok(Self {
-            address,
-            stop,
-            worker: Some(worker),
-        })
+        Ok(Self { address, stop, worker: Some(worker) })
     }
 
     pub fn address(&self) -> SocketAddr {
@@ -135,8 +132,7 @@ fn serve_connection(mut stream: TcpStream, root: &Path) {
             return;
         }
     };
-    let content_type = mime_type(&canonical);
-    respond(&mut stream, 200, "OK", content_type, &body, method == "HEAD");
+    respond(&mut stream, 200, "OK", mime_type(&canonical), &body, method == "HEAD");
 }
 
 fn percent_decode(input: &str) -> Option<String> {
@@ -201,15 +197,24 @@ mod tests {
     }
 
     #[test]
-    fn serves_only_loopback_and_selects_ephemeral_port() {
+    fn loopback_mode_binds_only_to_loopback() {
         let folder = std::env::temp_dir().join(format!("redus-host-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("index.html"), "hello").unwrap();
-
-        let host = StaticHost::start(&folder, 0).unwrap();
-        assert_eq!(host.address().ip().to_string(), "127.0.0.1");
+        let host = StaticHost::start(&folder, 0, false).unwrap();
+        assert!(host.address().ip().is_loopback());
         assert_ne!(host.address().port(), 0);
+        drop(host);
+        let _ = fs::remove_dir_all(folder);
+    }
 
+    #[test]
+    fn lan_mode_binds_all_ipv4_interfaces() {
+        let folder = std::env::temp_dir().join(format!("redus-lan-host-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("index.html"), "hello").unwrap();
+        let host = StaticHost::start(&folder, 0, true).unwrap();
+        assert_eq!(host.address().ip(), Ipv4Addr::UNSPECIFIED);
         drop(host);
         let _ = fs::remove_dir_all(folder);
     }
