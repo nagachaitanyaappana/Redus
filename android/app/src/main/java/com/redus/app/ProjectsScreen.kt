@@ -630,6 +630,23 @@ private fun NetworkAccessPanel(
                 }
             }
 
+            if (lanAccess) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = WarnSoft,
+                    border = BorderStroke(1.dp, WarnBorder)
+                ) {
+                    Text(
+                        "LAN sharing exposes your site and writable Rust API routes to devices on this network. There is no visitor login or HTTPS yet. Use a trusted network only.",
+                        modifier = Modifier.padding(11.dp),
+                        color = WarnText,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
+            }
+
             if (anyLanLive && lanAddresses.isNotEmpty()) {
                 HostSession.activeHosts.values.filter { it.allowLan }.forEach { host ->
                     val url = "http://${lanAddresses.first()}:${host.port}"
