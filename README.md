@@ -60,6 +60,7 @@ Open `android/` in Android Studio using Gradle 8.13, or run `gradle --no-daemon 
 
 - `android/` — native Android app and Compose UI.
 - `crates/redus-core/` — Rust engine, static server and Rust API service.
+- `docs/RUST_API_TEMPLATE.md` — endpoint examples and database usage.
 - `docs/` — architecture and roadmap.
 
 Redus is an early development build. Always test the generated APK on a physical device before relying on it as a server.
