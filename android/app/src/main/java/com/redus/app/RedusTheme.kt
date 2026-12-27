@@ -268,9 +268,9 @@ fun MetricTile(
 ) {
     Surface(
         modifier = modifier,
-        color = if (highlighted) Color(0xFF0E2A26) else HeroTile,
+        color = if (highlighted) Color(0xFF202B50) else HeroTile,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, if (highlighted) Color(0xFF1A4B40) else Color(0xFF283548))
+        border = BorderStroke(1.dp, if (highlighted) Color(0xFF334477) else Color(0xFF283548))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -279,7 +279,7 @@ fun MetricTile(
         ) {
             Text(
                 text = value,
-                color = if (highlighted) Color(0xFF6EE7B7) else Color.White,
+                color = if (highlighted) Color(0xFFBFDBFE) else Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
                 fontFamily = FontFamily.Monospace
