@@ -177,7 +177,12 @@ private fun RedusApp(demoRootFile: File) {
                         error("Rust native engine library is not loaded.")
                     }
                     if (project.runtimeKind == "rust_api") {
-                        NativeBridge.startRustService(project.port, allowLan)
+                        val dbName = project.databaseName ?: error("Rust project has no attached SQLite database.")
+                        NativeBridge.startRustService(
+                            SqliteManager.databasePath(context, dbName),
+                            project.port,
+                            allowLan
+                        )
                     } else {
                         NativeBridge.startStaticHost(project.rootPath, project.port, allowLan)
                     }
@@ -265,7 +270,15 @@ private fun RedusApp(demoRootFile: File) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     if (!NativeBridge.isLoaded) error("Rust native engine library is not loaded.")
-                    NativeBridge.startRustService(port, allowLan)
+                    val dbName = "redus_rust_sandbox.db"
+                    if (dbName !in SqliteManager.listDatabases(context)) {
+                        SqliteManager.createDatabase(context, dbName.removeSuffix(".db"))
+                    }
+                    NativeBridge.startRustService(
+                        SqliteManager.databasePath(context, dbName),
+                        port,
+                        allowLan
+                    )
                 }.getOrElse { err ->
                     "ERROR: ${err.message ?: "Could not start Rust service"}"
                 }
