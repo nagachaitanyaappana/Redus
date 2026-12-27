@@ -26,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -71,6 +72,8 @@ fun DatabasesScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showLinkDialog by remember { mutableStateOf(false) }
+    val linkedProjectIds = remember { mutableStateListOf<String>() }
     var dbInfo by remember { mutableStateOf<DbFileInfo?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -309,6 +312,26 @@ fun DatabasesScreen(
                                 }
                             }
 
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Project connections", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                                    val linkedCount = HostSession.projects.count { it.databaseName == selectedDb }
+                                    Text("$linkedCount project(s) linked to this database", fontSize = 11.sp, color = Muted)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        linkedProjectIds.clear()
+                                        linkedProjectIds.addAll(HostSession.projects.filter { it.databaseName == selectedDb }.map { it.id })
+                                        showLinkDialog = true
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, BorderColor)
+                                ) { Text("Manage links", fontSize = 11.sp) }
+                            }
                             tables.forEach { table ->
                                 Row(
                                     modifier = Modifier
@@ -480,6 +503,53 @@ fun DatabasesScreen(
                 }
             }
         }
+    }
+
+    if (showLinkDialog && selectedDb != null) {
+        AlertDialog(
+            onDismissRequest = { showLinkDialog = false },
+            containerColor = CardBg,
+            title = { Text("Link projects", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose which Redus projects use $selectedDb.", fontSize = 12.sp, color = Muted)
+                    HostSession.projects.forEach { project ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(project.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                                Text(if (project.runtimeKind == "rust_api") "Rust API" else "Static website", fontSize = 11.sp, color = Muted)
+                            }
+                            Checkbox(
+                                checked = project.id in linkedProjectIds,
+                                onCheckedChange = { checked ->
+                                    if (checked) linkedProjectIds.add(project.id)
+                                    else linkedProjectIds.remove(project.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val db = selectedDb ?: return@Button
+                    HostSession.projects.toList().forEach { project ->
+                        val shouldLink = project.id in linkedProjectIds
+                        if (shouldLink && project.databaseName != db) {
+                            HostSession.attachDatabase(context, project.id, db)
+                        } else if (!shouldLink && project.databaseName == db) {
+                            HostSession.attachDatabase(context, project.id, null)
+                        }
+                    }
+                    onMessage("Project database links updated")
+                    showLinkDialog = false
+                }) { Text("Save links") }
+            },
+            dismissButton = { TextButton(onClick = { showLinkDialog = false }) { Text("Cancel") } }
+        )
     }
 
     if (showRenameDialog && selectedDb != null) {
