@@ -1,0 +1,216 @@
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum HostError {
+    #[error("could not bind local HTTP server: {0}")]
+    Bind(#[from] std::io::Error),
+    #[error("host thread could not be started")]
+    Thread,
+    #[error("invalid project directory")]
+    InvalidRoot,
+}
+
+pub struct StaticHost {
+    address: SocketAddr,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl StaticHost {
+    /// Starts a static file server bound to loopback only.
+    pub fn start(root: impl AsRef<Path>, port: u16) -> Result<Self, HostError> {
+        let root = fs::canonicalize(root).map_err(|_| HostError::InvalidRoot)?;
+        if !root.is_dir() {
+            return Err(HostError::InvalidRoot);
+        }
+
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        listener.set_nonblocking(true)?;
+        let address = listener.local_addr()?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+
+        let worker = thread::Builder::new()
+            .name("redus-static-host".into())
+            .spawn(move || {
+                while !thread_stop.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => serve_connection(stream, &root),
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(40));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            })
+            .map_err(|_| HostError::Thread)?;
+
+        Ok(Self {
+            address,
+            stop,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for StaticHost {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn serve_connection(mut stream: TcpStream, root: &Path) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut request = [0_u8; 8192];
+    let count = match stream.read(&mut request) {
+        Ok(count) if count > 0 => count,
+        _ => return,
+    };
+
+    let request_text = String::from_utf8_lossy(&request[..count]);
+    let mut parts = request_text.lines().next().unwrap_or("").split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("/");
+
+    if method != "GET" && method != "HEAD" {
+        respond(&mut stream, 405, "Method Not Allowed", "text/plain", b"Method not allowed\n", method == "HEAD");
+        return;
+    }
+
+    let relative = target.split('?').next().unwrap_or("/");
+    let decoded = match percent_decode(relative.trim_start_matches('/')) {
+        Some(value) => value,
+        None => {
+            respond(&mut stream, 400, "Bad Request", "text/plain", b"Bad request\n", method == "HEAD");
+            return;
+        }
+    };
+
+    let mut candidate = PathBuf::from(root);
+    for component in Path::new(&decoded).components() {
+        match component {
+            Component::Normal(part) => candidate.push(part),
+            Component::CurDir => {}
+            _ => {
+                respond(&mut stream, 403, "Forbidden", "text/plain", b"Forbidden\n", method == "HEAD");
+                return;
+            }
+        }
+    }
+    if decoded.is_empty() || decoded.ends_with('/') {
+        candidate.push("index.html");
+    }
+
+    let canonical = match fs::canonicalize(&candidate) {
+        Ok(path) if path.starts_with(root) && path.is_file() => path,
+        _ => {
+            respond(&mut stream, 404, "Not Found", "text/plain", b"Not found\n", method == "HEAD");
+            return;
+        }
+    };
+
+    let body = match fs::read(&canonical) {
+        Ok(body) => body,
+        Err(_) => {
+            respond(&mut stream, 404, "Not Found", "text/plain", b"Not found\n", method == "HEAD");
+            return;
+        }
+    };
+    let content_type = mime_type(&canonical);
+    respond(&mut stream, 200, "OK", content_type, &body, method == "HEAD");
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return None;
+            }
+            let high = (bytes[index + 1] as char).to_digit(16)?;
+            let low = (bytes[index + 2] as char).to_digit(16)?;
+            output.push(((high << 4) | low) as u8);
+            index += 3;
+        } else {
+            output.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(output).ok()
+}
+
+fn mime_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "txt" => "text/plain; charset=utf-8",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+fn respond(stream: &mut TcpStream, code: u16, reason: &str, content_type: &str, body: &[u8], head_only: bool) {
+    let header = format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    if !head_only {
+        let _ = stream.write_all(body);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_decode_handles_encoded_paths() {
+        assert_eq!(percent_decode("assets%2Fapp.js").as_deref(), Some("assets/app.js"));
+        assert_eq!(percent_decode("%2e%2e").as_deref(), Some(".."));
+        assert!(percent_decode("%Q0").is_none());
+    }
+
+    #[test]
+    fn serves_only_loopback_and_selects_ephemeral_port() {
+        let folder = std::env::temp_dir().join(format!("redus-host-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("index.html"), "hello").unwrap();
+
+        let host = StaticHost::start(&folder, 0).unwrap();
+        assert_eq!(host.address().ip().to_string(), "127.0.0.1");
+        assert_ne!(host.address().port(), 0);
+
+        drop(host);
+        let _ = fs::remove_dir_all(folder);
+    }
+}
