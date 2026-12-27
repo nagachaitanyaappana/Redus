@@ -546,7 +546,7 @@ fun DatabasesScreen(
             confirmButton = {
                 Button(onClick = {
                     val db = selectedDb ?: return@Button
-                    HostSession.projects.toList().forEach { project ->
+                    HostSession.projects.filter { it.runtimeKind == "rust_api" }.toList().forEach { project ->
                         val shouldLink = project.id in linkedProjectIds
                         if (shouldLink && project.databaseName != db) {
                             HostSession.attachDatabase(context, project.id, db)
