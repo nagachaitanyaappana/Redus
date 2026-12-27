@@ -36,7 +36,9 @@ data class ProjectItem(
     val subtitle: String,
     val rootPath: String,
     val port: Int,
-    val isBundled: Boolean = false
+    val isBundled: Boolean = false,
+    val runtimeKind: String = "static",
+    val databaseName: String? = null
 )
 
 data class RunningHost(
@@ -95,6 +97,7 @@ object NativeBridge {
     external fun stopStaticHostOnPort(port: Int)
     external fun stopStaticHost()
     external fun startRustService(port: Int, allowLan: Boolean): String
+    external fun stopRustServiceOnPort(port: Int)
     external fun stopRustService()
 }
 
@@ -175,6 +178,8 @@ object HostSession {
                     .put("rootPath", p.rootPath)
                     .put("port", p.port)
                     .put("isBundled", p.isBundled)
+                    .put("runtimeKind", p.runtimeKind)
+                    .put("databaseName", p.databaseName)
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -276,6 +281,51 @@ object HostSession {
         return item
     }
 
+    fun createRustProject(context: Context, rawName: String, port: Int): ProjectItem {
+        val cleanName = rawName.trim().ifBlank { "Rust API" }
+        val id = UUID.randomUUID().toString().take(8)
+        val dir = File(context.filesDir, "projects/$id").apply { mkdirs() }
+        File(dir, "redus-project.json").writeText(
+            JSONObject()
+                .put("name", cleanName)
+                .put("runtime", "redus_embedded_rust_api")
+                .put("version", 1)
+                .toString(2)
+        )
+        val item = ProjectItem(
+            id = id,
+            name = cleanName,
+            subtitle = "Rust API · embedded native service",
+            rootPath = dir.absolutePath,
+            port = port,
+            runtimeKind = "rust_api"
+        )
+        projects.add(item)
+        persistProjects(context)
+        addLog("INFO", "Created Rust API project \"$cleanName\" on port $port")
+        return item
+    }
+
+    fun renameProject(context: Context, projectId: String, rawName: String) {
+        val cleanName = rawName.trim()
+        require(cleanName.isNotBlank()) { "Project name cannot be empty." }
+        val index = projects.indexOfFirst { it.id == projectId }
+        require(index >= 0) { "Project not found." }
+        projects[index] = projects[index].copy(name = cleanName)
+        persistProjects(context)
+        addLog("INFO", "Renamed project to \"$cleanName\"")
+    }
+
+    fun attachDatabase(context: Context, projectId: String, databaseName: String?) {
+        val index = projects.indexOfFirst { it.id == projectId }
+        require(index >= 0) { "Project not found." }
+        require(databaseName == null || SqliteManager.listDatabases(context).contains(databaseName)) {
+            "Database does not exist."
+        }
+        projects[index] = projects[index].copy(databaseName = databaseName)
+        persistProjects(context)
+        addLog("INFO", "Updated database association for ${projects[index].name}")
+    }
     fun deleteProject(context: Context, project: ProjectItem) {
         if (project.isBundled) return
         if (activeHosts.containsKey(project.id)) return
@@ -299,7 +349,9 @@ object HostSession {
                             subtitle = obj.optString("subtitle", "Static site"),
                             rootPath = obj.getString("rootPath"),
                             port = obj.optInt("port", DEFAULT_PORT).coerceIn(1024, 65535),
-                            isBundled = obj.optBoolean("isBundled", false)
+                            isBundled = obj.optBoolean("isBundled", false),
+                            runtimeKind = obj.optString("runtimeKind", "static"),
+                            databaseName = obj.optString("databaseName").takeIf { it.isNotBlank() }
                         )
                     )
                 }
