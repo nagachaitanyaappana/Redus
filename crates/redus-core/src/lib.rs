@@ -69,6 +69,22 @@ pub enum CoreError {
     EmptyProjectName,
 }
 
+
+/// A runtime capability reported by an adapter after checking the device.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeCapability {
+    pub kind: RuntimeKind,
+    pub available: bool,
+    pub detail: String,
+}
+
+/// Runtime adapters are responsible for detecting and managing one runtime.
+/// Implementations must never assume that a host Linux environment exists.
+pub trait RuntimeAdapter: Send + Sync {
+    fn kind(&self) -> RuntimeKind;
+    fn probe(&self) -> RuntimeCapability;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
