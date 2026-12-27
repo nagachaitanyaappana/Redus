@@ -182,37 +182,7 @@ pub trait RuntimeAdapter: Send + Sync {
     fn probe(&self) -> RuntimeCapability;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn creates_project_with_stopped_status() {
-        let project = Project::new("demo", "/data/demo", RuntimeKind::Static).unwrap();
-        assert_eq!(project.name, "demo");
-        assert_eq!(project.status, ProjectStatus::Stopped);
-    }
-
-    #[test]
-    fn stores_and_lists_projects_in_sqlite() {
-        let store = ProjectStore::in_memory().unwrap();
-        let project = Project::new("demo", "/projects/demo", RuntimeKind::Static).unwrap();
-        store.insert_project(&project).unwrap();
-
-        let projects = store.list_projects().unwrap();
-        assert_eq!(projects.len(), 1);
-        assert_eq!(projects[0].id, project.id);
-        assert_eq!(projects[0].runtime, RuntimeKind::Static);
-    }
-
-    #[test]
-    fn rejects_blank_project_names() {
-        assert!(matches!(
-            Project::new("   ", "/data/demo", RuntimeKind::Static),
-            Err(CoreError::EmptyProjectName)
-        ));
-    }
-}
 
 
 /// JNI entry point used by Android to verify that the Rust engine is loaded.
@@ -260,9 +230,41 @@ pub extern "system" fn Java_com_redus_app_NativeBridge_stopStaticHost(
     _env: JNIEnv,
     _this: JObject,
 ) {
-    if let Some(slot) = ACTIVE_STATIC_HOST.get() {
-        if let Ok(mut active) = slot.lock() {
-            active.take();
-        }
+    if let Some(slot) = ACTIVE_STATIC_HOST.get()
+        && let Ok(mut active) = slot.lock()
+    {
+        active.take();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_project_with_stopped_status() {
+        let project = Project::new("demo", "/data/demo", RuntimeKind::Static).unwrap();
+        assert_eq!(project.name, "demo");
+        assert_eq!(project.status, ProjectStatus::Stopped);
+    }
+
+    #[test]
+    fn stores_and_lists_projects_in_sqlite() {
+        let store = ProjectStore::in_memory().unwrap();
+        let project = Project::new("demo", "/projects/demo", RuntimeKind::Static).unwrap();
+        store.insert_project(&project).unwrap();
+
+        let projects = store.list_projects().unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].id, project.id);
+        assert_eq!(projects[0].runtime, RuntimeKind::Static);
+    }
+
+    #[test]
+    fn rejects_blank_project_names() {
+        assert!(matches!(
+            Project::new("   ", "/data/demo", RuntimeKind::Static),
+            Err(CoreError::EmptyProjectName)
+        ));
     }
 }
