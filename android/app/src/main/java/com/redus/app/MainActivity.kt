@@ -176,7 +176,11 @@ private fun RedusApp(demoRootFile: File) {
                     if (!NativeBridge.isLoaded) {
                         error("Rust native engine library is not loaded.")
                     }
-                    NativeBridge.startStaticHost(project.rootPath, project.port, allowLan)
+                    if (project.runtimeKind == "rust_api") {
+                        NativeBridge.startRustService(project.port, allowLan)
+                    } else {
+                        NativeBridge.startStaticHost(project.rootPath, project.port, allowLan)
+                    }
                 }.getOrElse { err ->
                     "ERROR: ${err.message ?: "Native engine unavailable"}"
                 }
@@ -218,7 +222,13 @@ private fun RedusApp(demoRootFile: File) {
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    if (NativeBridge.isLoaded) NativeBridge.stopStaticHostOnPort(running.port)
+                    if (NativeBridge.isLoaded) {
+                        if (project.runtimeKind == "rust_api") {
+                            NativeBridge.stopRustServiceOnPort(running.port)
+                        } else {
+                            NativeBridge.stopStaticHostOnPort(running.port)
+                        }
+                    }
                 }
             }
             HostSession.activeHosts.remove(project.id)
@@ -234,7 +244,10 @@ private fun RedusApp(demoRootFile: File) {
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    if (NativeBridge.isLoaded) NativeBridge.stopStaticHost()
+                    if (NativeBridge.isLoaded) {
+                        NativeBridge.stopStaticHost()
+                        NativeBridge.stopRustService()
+                    }
                 }
             }
             val count = HostSession.activeHosts.size
@@ -277,7 +290,7 @@ private fun RedusApp(demoRootFile: File) {
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    if (NativeBridge.isLoaded) NativeBridge.stopRustService()
+                    if (NativeBridge.isLoaded) NativeBridge.stopRustServiceOnPort(HostSession.rustServicePort)
                 }
             }
             HostSession.rustServiceUrl = null
