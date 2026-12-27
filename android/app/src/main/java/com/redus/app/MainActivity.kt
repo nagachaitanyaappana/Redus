@@ -1,5 +1,7 @@
 package com.redus.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,43 +19,65 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 
 object NativeBridge {
-    init {
-        System.loadLibrary("redus_core")
-    }
-
+    init { System.loadLibrary("redus_core") }
     external fun engineVersion(): String
+    external fun startStaticHost(root: String, port: Int): String
+    external fun stopStaticHost()
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val demoRoot = File(filesDir, "redus-demo")
+        copyAssetFolder("demo", demoRoot)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
-                RedusDashboard()
+                RedusDashboard(demoRoot.absolutePath)
             }
+        }
+    }
+
+    private fun copyAssetFolder(assetPath: String, destination: File) {
+        destination.mkdirs()
+        val children = assets.list(assetPath).orEmpty()
+        if (children.isEmpty()) {
+            assets.open(assetPath).use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+            return
+        }
+        children.forEach { child ->
+            copyAssetFolder("$assetPath/$child", File(destination, child))
         }
     }
 }
 
 @Composable
-private fun RedusDashboard() {
-    val engineStatus = runCatching { NativeBridge.engineVersion() }
-        .getOrElse { "Rust engine not packaged yet" }
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+private fun RedusDashboard(demoRoot: String) {
+    val context = LocalContext.current
+    val engineVersion = runCatching { NativeBridge.engineVersion() }.getOrNull()
+    var hostedUrl by remember { mutableStateOf<String?>(null) }
+    var hostError by remember { mutableStateOf<String?>(null) }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -61,10 +85,8 @@ private fun RedusDashboard() {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("REDUS", fontSize = 13.sp, letterSpacing = 3.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold)
-                    Text("Your local app host", fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold)
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("Your local app host", fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     Text("Manage websites and services running on this device.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -73,21 +95,41 @@ private fun RedusDashboard() {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("HOST STATUS", fontSize = 11.sp,
-                            letterSpacing = 1.5.sp,
-                            fontWeight = FontWeight.Bold)
-                        Text("Not running", fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold)
-                        Text(engineStatus,
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("RUST ENGINE", fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                        Text(engineVersion ?: "Native engine unavailable", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (hostedUrl == null) "Static host stopped" else "Static host running",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (hostedUrl == null) {
+                            Button(
+                                onClick = {
+                                    val result = runCatching {
+                                        NativeBridge.startStaticHost(demoRoot, 0)
+                                    }.getOrElse { "ERROR: " + (it.message ?: "native engine unavailable") }
+                                    if (result.startsWith("ERROR:")) {
+                                        hostError = result.removePrefix("ERROR:").trim()
+                                    } else {
+                                        hostedUrl = result
+                                        hostError = null
+                                    }
+                                },
+                                enabled = engineVersion != null
+                            ) { Text("Start demo website") }
+                        } else {
+                            Text(hostedUrl!!, color = MaterialTheme.colorScheme.primary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(onClick = {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hostedUrl)))
+                                }) { Text("Open website") }
+                                OutlinedButton(onClick = {
+                                    runCatching { NativeBridge.stopStaticHost() }
+                                    hostedUrl = null
+                                }) { Text("Stop") }
+                            }
+                        }
+                        hostError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -98,45 +140,32 @@ private fun RedusDashboard() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Projects", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("0 projects", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("1 demo project", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("No projects yet", fontWeight = FontWeight.SemiBold,
-                            fontSize = 17.sp)
-                        Text("Your imported websites and applications will appear here.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Demo website", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                        Text("Static HTML · Bundled sample", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(4.dp))
-                        Button(onClick = { /* Project import is a future milestone. */ },
-                            enabled = false) {
-                            Text("Add project")
-                        }
+                        Text("Project import and custom start commands are coming next.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             item {
-                Text("RUNTIME SUPPORT", fontSize = 11.sp,
-                    letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                Text("RUNTIME ROADMAP", fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RuntimeRow("Static websites", "Planned")
+                    RuntimeRow("Static websites", "First implementation")
                     RuntimeRow("Rust applications", "Planned")
                     RuntimeRow("Node.js / Python / Java", "Under evaluation")
+                    RuntimeRow("SQLite / PostgreSQL / MySQL", "Planned")
                 }
             }
             item {
-                Text(
-                    "Redus 0.1.0 · Early development",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
+                Text("Redus 0.1.0 · Local loopback hosting",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
         }
     }
@@ -150,7 +179,6 @@ private fun RuntimeRow(name: String, state: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(name, fontWeight = FontWeight.Medium)
-        Text(state, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp)
+        Text(state, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
