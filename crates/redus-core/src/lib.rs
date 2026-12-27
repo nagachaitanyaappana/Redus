@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use rusqlite::{params, Connection};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -67,8 +68,99 @@ impl Project {
 pub enum CoreError {
     #[error("project name cannot be empty")]
     EmptyProjectName,
+    #[error("database error: {0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("serialization error: {0}")]
+    Serialization(#[from] serde_json::Error),
+    #[error("invalid project identifier: {0}")]
+    InvalidProjectId(#[from] uuid::Error),
 }
 
+
+
+/// SQLite-backed registry for Redus project metadata.
+/// Application files and application-owned databases remain in each project directory.
+pub struct ProjectStore {
+    connection: Connection,
+}
+
+impl ProjectStore {
+    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, CoreError> {
+        let connection = Connection::open(path)?;
+        Self::from_connection(connection)
+    }
+
+    pub fn in_memory() -> Result<Self, CoreError> {
+        Self::from_connection(Connection::open_in_memory()?)
+    }
+
+    fn from_connection(connection: Connection) -> Result<Self, CoreError> {
+        connection.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE IF NOT EXISTS projects (
+                 id TEXT PRIMARY KEY NOT NULL,
+                 name TEXT NOT NULL,
+                 root TEXT NOT NULL,
+                 runtime TEXT NOT NULL,
+                 start_command TEXT,
+                 port INTEGER,
+                 status TEXT NOT NULL
+             );",
+        )?;
+        Ok(Self { connection })
+    }
+
+    pub fn insert_project(&self, project: &Project) -> Result<(), CoreError> {
+        self.connection.execute(
+            "INSERT INTO projects
+             (id, name, root, runtime, start_command, port, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                project.id.to_string(),
+                project.name,
+                project.root.to_string_lossy(),
+                serde_json::to_string(&project.runtime)?,
+                project.start_command,
+                project.port,
+                serde_json::to_string(&project.status)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_projects(&self) -> Result<Vec<Project>, CoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, name, root, runtime, start_command, port, status
+             FROM projects ORDER BY name COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<u16>>(5)?,
+                row.get::<_, String>(6)?,
+            ))
+        })?;
+
+        let mut projects = Vec::new();
+        for row in rows {
+            let (id, name, root, runtime, start_command, port, status) = row?;
+            projects.push(Project {
+                id: Uuid::parse_str(&id)?,
+                name,
+                root: PathBuf::from(root),
+                runtime: serde_json::from_str(&runtime)?,
+                start_command,
+                port,
+                status: serde_json::from_str(&status)?,
+            });
+        }
+        Ok(projects)
+    }
+}
 
 /// A runtime capability reported by an adapter after checking the device.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +186,18 @@ mod tests {
         let project = Project::new("demo", "/data/demo", RuntimeKind::Static).unwrap();
         assert_eq!(project.name, "demo");
         assert_eq!(project.status, ProjectStatus::Stopped);
+    }
+
+    #[test]
+    fn stores_and_lists_projects_in_sqlite() {
+        let store = ProjectStore::in_memory().unwrap();
+        let project = Project::new("demo", "/projects/demo", RuntimeKind::Static).unwrap();
+        store.insert_project(&project).unwrap();
+
+        let projects = store.list_projects().unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(projects[0].id, project.id);
+        assert_eq!(projects[0].runtime, RuntimeKind::Static);
     }
 
     #[test]
