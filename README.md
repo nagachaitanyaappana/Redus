@@ -40,12 +40,13 @@ The initial milestone focuses on the Android shell, Rust core, project metadata,
 
 ## Current implementation
 
-- Android Compose dashboard shell.
+- Android Compose dashboard with a bundled demo website.
 - Rust workspace and project domain model.
 - SQLite-backed project metadata registry with in-memory tests.
 - Runtime adapter capability interface.
-- JNI engine-version handshake.
-- Rust CI workflow for formatting, tests, and Clippy.
+- JNI bridge for engine status and static-host controls.
+- Rust static HTTP server bound to `127.0.0.1` only.
+- Rust CI workflow for tests and Clippy.
 
 ## Not implemented yet
 
