@@ -3,6 +3,7 @@ package com.redus.app
 import android.app.ActivityManager
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
 import android.os.Build
 import android.os.StatFs
 import androidx.compose.runtime.getValue
@@ -57,6 +58,13 @@ data class LogEntry(
 data class TableSummary(
     val name: String,
     val rowCount: Long
+)
+
+data class DbFileInfo(
+    val fileName: String,
+    val sizeBytes: Long,
+    val modifiedAt: Long,
+    val tableCount: Int
 )
 
 data class QueryResult(
@@ -385,34 +393,70 @@ object HostSession {
 object SqliteManager {
     private fun dbDir(context: Context): File = File(context.filesDir, "redus_dbs").apply { mkdirs() }
 
+    private fun safeDbFile(context: Context, fileName: String): File {
+        require(fileName.matches(Regex("[A-Za-z0-9_-]+\\.db"))) { "Invalid database file name." }
+        val directory = dbDir(context).canonicalFile
+        val file = File(directory, fileName).canonicalFile
+        require(file.parentFile == directory) { "Database path is outside Redus storage." }
+        return file
+    }
+
     fun listDatabases(context: Context): List<String> =
         dbDir(context).listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".db") }
+            ?.filter { it.isFile && it.name.matches(Regex("[A-Za-z0-9_-]+\\.db")) }
             ?.map { it.name }
             ?.sorted()
             .orEmpty()
 
+    fun databaseInfo(context: Context, fileName: String): DbFileInfo {
+        val file = safeDbFile(context, fileName)
+        require(file.isFile) { "Database does not exist." }
+        return DbFileInfo(file.name, file.length(), file.lastModified(), listTables(context, fileName).size)
+    }
+
     fun createDatabase(context: Context, rawName: String): String {
-        val safe = rawName.trim()
-            .replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            .trim('_')
-            .ifBlank { "app" }
-        val fileName = if (safe.endsWith(".db")) safe else "$safe.db"
-        val file = File(dbDir(context), fileName)
-        SQLiteDatabase.openOrCreateDatabase(file, null).use { }
+        val safe = rawName.trim().removeSuffix(".db")
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_").trim('_').ifBlank { "app" }
+        val fileName = "$safe.db"
+        val file = safeDbFile(context, fileName)
+        require(!file.exists()) { "A database named $fileName already exists." }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.enableWriteAheadLogging()
+            db.execSQL("PRAGMA user_version = 1")
+        }
         return fileName
     }
 
+    fun renameDatabase(context: Context, oldName: String, rawNewName: String): String {
+        val oldFile = safeDbFile(context, oldName)
+        require(oldFile.isFile) { "Database does not exist." }
+        val safe = rawNewName.trim().removeSuffix(".db")
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_").trim('_')
+        require(safe.isNotBlank()) { "Enter a valid database name." }
+        val newName = "$safe.db"
+        val newFile = safeDbFile(context, newName)
+        require(!newFile.exists()) { "A database named $newName already exists." }
+        SQLiteDatabase.openDatabase(oldFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        }
+        check(oldFile.renameTo(newFile)) { "Could not rename database file." }
+        return newName
+    }
+
     fun deleteDatabase(context: Context, fileName: String) {
-        val file = File(dbDir(context), fileName)
-        file.delete()
-        File(dbDir(context), "$fileName-journal").delete()
-        File(dbDir(context), "$fileName-wal").delete()
-        File(dbDir(context), "$fileName-shm").delete()
+        val file = safeDbFile(context, fileName)
+        if (!file.exists()) return
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        }
+        check(file.delete()) { "Could not delete database file." }
+        File(file.parentFile, "$fileName-journal").delete()
+        File(file.parentFile, "$fileName-wal").delete()
+        File(file.parentFile, "$fileName-shm").delete()
     }
 
     fun listTables(context: Context, fileName: String): List<TableSummary> {
-        val file = File(dbDir(context), fileName)
+        val file = safeDbFile(context, fileName)
         if (!file.exists()) return emptyList()
         return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             val tables = mutableListOf<TableSummary>()
@@ -422,8 +466,9 @@ object SqliteManager {
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(0)
+                    val quoted = "\"" + name.replace("\"", "\"\"") + "\""
                     val count = runCatching {
-                        db.rawQuery("SELECT COUNT(*) FROM \"${name.replace("\"", "\"\"")}\"", null).use { c ->
+                        db.rawQuery("SELECT COUNT(*) FROM $quoted", null).use { c ->
                             if (c.moveToFirst()) c.getLong(0) else 0L
                         }
                     }.getOrDefault(0L)
@@ -434,23 +479,38 @@ object SqliteManager {
         }
     }
 
+    fun tableDefinition(context: Context, fileName: String, tableName: String): String? {
+        val file = safeDbFile(context, fileName)
+        return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName))
+                .use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }
+    }
+
     fun seedSampleTable(context: Context, fileName: String) {
-        val file = File(dbDir(context), fileName)
+        val file = safeDbFile(context, fileName)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL(
-                "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, status TEXT NOT NULL)"
-            )
-            db.execSQL("INSERT INTO notes (title, status) VALUES ('Redus static server', 'live')")
-            db.execSQL("INSERT INTO notes (title, status) VALUES ('Fixed port config', 'ready')")
+            db.beginTransaction()
+            try {
+                db.execSQL("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, status TEXT NOT NULL)")
+                db.execSQL("INSERT INTO notes (title, status) SELECT 'Redus static server', 'live' WHERE NOT EXISTS (SELECT 1 FROM notes)")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
         }
     }
 
     fun runQuery(context: Context, fileName: String, sql: String): QueryResult {
         val trimmed = sql.trim()
         if (trimmed.isEmpty()) return QueryResult(error = "Enter a SQL statement.")
-        val file = File(dbDir(context), fileName)
+        val file = safeDbFile(context, fileName)
+        if (!file.isFile) return QueryResult(error = "Database does not exist.")
+        if (Regex("(?i)\\b(ATTACH|DETACH|LOAD_EXTENSION)\\b").containsMatchIn(trimmed)) {
+            return QueryResult(error = "ATTACH, DETACH and extension loading are disabled in the Redus SQL console.")
+        }
         return runCatching {
-            SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
                 val isSelect = trimmed.startsWith("SELECT", ignoreCase = true) ||
                     trimmed.startsWith("PRAGMA", ignoreCase = true) ||
                     trimmed.startsWith("EXPLAIN", ignoreCase = true) ||
@@ -459,10 +519,8 @@ object SqliteManager {
                     db.rawQuery(trimmed, null).use { cursor ->
                         val cols = cursor.columnNames.toList()
                         val rows = mutableListOf<List<String>>()
-                        while (cursor.moveToNext() && rows.size < 50) {
-                            rows.add(cols.indices.map { i ->
-                                if (cursor.isNull(i)) "NULL" else cursor.getString(i) ?: ""
-                            })
+                        while (cursor.moveToNext() && rows.size < 200) {
+                            rows.add(cols.indices.map { i -> if (cursor.isNull(i)) "NULL" else cursor.getString(i) ?: "" })
                         }
                         QueryResult(columns = cols, rows = rows)
                     }
@@ -471,8 +529,60 @@ object SqliteManager {
                     QueryResult(affectedMessage = "Statement executed successfully.")
                 }
             }
-        }.getOrElse { error ->
-            QueryResult(error = error.message ?: "SQL execution failed.")
+        }.getOrElse { error -> QueryResult(error = error.message ?: "SQL execution failed.") }
+    }
+
+    fun vacuum(context: Context, fileName: String) {
+        val file = safeDbFile(context, fileName)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db -> db.execSQL("VACUUM") }
+    }
+
+    fun integrityCheck(context: Context, fileName: String): String {
+        val file = safeDbFile(context, fileName)
+        return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else "No result"
+            }
+        }
+    }
+
+    fun exportDatabase(context: Context, fileName: String, destination: Uri) {
+        val file = safeDbFile(context, fileName)
+        require(file.isFile) { "Database does not exist." }
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        }
+        context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+            file.inputStream().buffered().use { input -> input.copyTo(output) }
+        } ?: error("Could not open destination for export.")
+    }
+
+    fun importDatabase(context: Context, source: Uri, rawName: String): String {
+        val safe = rawName.trim().removeSuffix(".db")
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_").trim('_')
+        require(safe.isNotBlank()) { "Enter a valid database name." }
+        val fileName = "$safe.db"
+        val destination = safeDbFile(context, fileName)
+        require(!destination.exists()) { "A database named $fileName already exists." }
+        val temp = File(dbDir(context), ".$safe.importing")
+        try {
+            context.contentResolver.openInputStream(source)?.use { input ->
+                temp.outputStream().buffered().use { output -> input.copyTo(output) }
+            } ?: error("Could not open selected database file.")
+            val header = temp.inputStream().use { input -> ByteArray(16).also { input.read(it) } }
+            require(String(header, Charsets.US_ASCII).startsWith("SQLite format 3")) {
+                "Selected file is not a valid SQLite database."
+            }
+            SQLiteDatabase.openDatabase(temp.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                val result = db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else "No result"
+                }
+                require(result == "ok") { "Database integrity check failed: $result" }
+            }
+            check(temp.renameTo(destination)) { "Could not move imported database into Redus storage." }
+            return fileName
+        } finally {
+            temp.delete()
         }
     }
 }
