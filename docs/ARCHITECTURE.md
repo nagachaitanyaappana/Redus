@@ -2,7 +2,7 @@
 
 ## Product model
 
-Redus is a local-first Android hosting manager. The Android application owns user interaction, permissions, lifecycle integration, and notifications. A Rust library owns platform-independent project and runtime orchestration logic.
+Redus is a local-first Android hosting manager. Kotlin + Jetpack Compose owns the interface, Android permissions, storage and lifecycle integration. Rust owns project metadata and hosting primitives through JNI.
 
 ```text
 Android UI (Kotlin + Jetpack Compose)
@@ -11,49 +11,43 @@ Android UI (Kotlin + Jetpack Compose)
               |
       Rust core library
        /      |       \
-  Projects  Runtime  Database
-             adapters adapters
+  Projects  Runtime  Static host
+  registry  adapters   HTTP
               |
-    Android-compatible processes
-              |
-       Local HTTP endpoints
+      Android-compatible
+       runtime processes
 ```
 
-## Why universal runtime support
+## Runtime strategy
 
-The product should not impose Rust as the only application language. Each runtime is an adapter with a declared capability set. The UI must distinguish between supported, installable, unavailable, and unsupported runtimes.
+Redus is not intended to be Rust-only. Runtime adapters report whether a technology is available on the current Android device and eventually manage its lifecycle.
 
-Initial adapters:
-- Static files: served directly by the Redus host.
-- Rust: Android-ABI-compatible executable, subject to Android process and packaging constraints.
-
-Later candidates:
-- Node.js, Python, Java, and Go.
-- SQLite, PostgreSQL, MariaDB/MySQL, and Redis.
-
-A database adapter is not automatically bundled just because its name appears in the UI. Each engine needs a tested Android-compatible distribution, storage plan, lifecycle strategy, and resource budget.
+Candidates include static files, Rust, Node.js, Python, Java, Go, and custom executables. Database candidates include SQLite, PostgreSQL, MariaDB/MySQL, and Redis. A technology is not considered implemented merely because it appears in the roadmap; each needs a tested Android-compatible distribution and lifecycle strategy.
 
 ## Android execution model
 
-Do not assume a general Linux environment or Docker daemon. Runtime adapters must account for Android ABI, app sandboxing, executable-loading restrictions, scoped storage, foreground-service requirements, process death, and battery management.
+Do not assume a general Linux environment or Docker daemon. Runtime adapters must account for Android ABI, app sandboxing, executable-loading restrictions, scoped storage, foreground-service requirements, process death, battery management, and available RAM. Long-running hosting must be user-visible and must not promise uninterrupted background execution until foreground-service behavior is implemented and tested.
 
-Long-running hosting should be user-visible and designed around current Android foreground-service policy. The app must not silently promise uninterrupted background hosting.
+## Network model
+
+- Loopback mode binds to `127.0.0.1` and is the default.
+- LAN mode binds to `0.0.0.0` only after the user explicitly enables sharing before starting the host.
+- The dashboard displays the phone's non-loopback IPv4 addresses and the selected port.
+- LAN mode serves the static project only; it does not expose Redus administration endpoints.
+- Current LAN HTTP traffic is unencrypted and has no per-visitor authentication. Use it only on a trusted private network and never put secrets or private files in a shared static project.
+- Stopping the host closes the listening socket and revokes access.
 
 ## Security defaults
 
-- Bind to loopback by default.
-- LAN exposure must be an explicit per-project setting.
+- Bind to loopback by default; LAN exposure is opt-in.
 - Never expose admin controls or logs on public interfaces.
 - Keep secrets out of logs and exported project metadata.
 - Validate project paths and reject traversal outside approved project storage.
 - Do not execute imported project commands without explicit user confirmation.
 - Keep runtime installation and project execution separate.
 
-## Milestones
+## Current implementation boundary
 
-1. Android shell and Rust/JNI bridge.
-2. Project registry and SQLite metadata.
-3. Static file hosting and local preview.
-4. Runtime adapter contract and first executable runtime.
-5. Logs, lifecycle controls, resource limits, and LAN opt-in.
-6. Additional runtimes and database engines after device testing.
+Implemented: Android dashboard, JNI engine handshake, SQLite metadata registry, static GET/HEAD file server, path traversal checks, loopback hosting, and opt-in LAN binding.
+
+Not implemented: project import, multi-project supervision, background service, authentication/TLS, arbitrary runtime execution, and hosted database administration.
