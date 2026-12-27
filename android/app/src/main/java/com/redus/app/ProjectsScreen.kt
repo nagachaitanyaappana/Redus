@@ -654,7 +654,8 @@ private fun EditPortDialog(
 ) {
     var text by remember { mutableStateOf(project.port.toString()) }
     val parsed = text.toIntOrNull()
-    val valid = parsed != null && parsed in 1024..65535
+    val valid = parsed != null && parsed in 1024..65535 &&
+        HostSession.projects.none { it.id != project.id && it.port == parsed }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -729,7 +730,8 @@ private fun CreateProjectDialog(
     var name by remember { mutableStateOf("") }
     var portText by remember { mutableStateOf(defaultPort.coerceIn(1024, 65535).toString()) }
     val parsedPort = portText.toIntOrNull()
-    val valid = parsedPort != null && parsedPort in 1024..65535
+    val valid = parsedPort != null && parsedPort in 1024..65535 &&
+        HostSession.projects.none { it.port == parsedPort }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -779,7 +781,8 @@ private fun CloneRepoDialog(
     var portText by remember { mutableStateOf(defaultPort.coerceIn(1024, 65535).toString()) }
     val parsedPort = portText.toIntOrNull()
     val validUrl = url.trim().startsWith("https://") || url.trim().startsWith("http://")
-    val validPort = parsedPort != null && parsedPort in 1024..65535
+    val validPort = parsedPort != null && parsedPort in 1024..65535 &&
+        HostSession.projects.none { it.port == parsedPort }
 
     AlertDialog(
         onDismissRequest = onDismiss,
