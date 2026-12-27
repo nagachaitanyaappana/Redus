@@ -123,7 +123,7 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (activeHosts.isNotEmpty()) "Running sites (${activeHosts.size})" else "Quick start",
+                        text = if (activeHosts.isNotEmpty()) "Running projects (${activeHosts.size})" else "Quick start",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Ink
