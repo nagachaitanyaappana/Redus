@@ -120,8 +120,17 @@ fn serve_connection(mut stream: TcpStream, root: &Path) {
     let canonical = match fs::canonicalize(&candidate) {
         Ok(path) if path.starts_with(root) && path.is_file() => path,
         _ => {
-            respond(&mut stream, 404, "Not Found", "text/plain", b"Not found\n", method == "HEAD");
-            return;
+            // SPA fallback: extension-less routes (e.g. /dashboard) serve index.html
+            // so React, Vue, Svelte, and Astro client-side routers work on refresh.
+            let is_spa_route = !decoded.is_empty()
+                && Path::new(&decoded).extension().is_none();
+            let fallback = root.join("index.html");
+            if is_spa_route && fallback.is_file() {
+                fallback
+            } else {
+                respond(&mut stream, 404, "Not Found", "text/plain", b"Not found\n", method == "HEAD");
+                return;
+            }
         }
     };
 
@@ -160,14 +169,20 @@ fn mime_type(path: &Path) -> &'static str {
     match path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "html" | "htm" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "json" => "application/json",
+        "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
+        "xml" => "application/xml",
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "avif" => "image/avif",
         "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
         "txt" => "text/plain; charset=utf-8",
         "wasm" => "application/wasm",
         _ => "application/octet-stream",

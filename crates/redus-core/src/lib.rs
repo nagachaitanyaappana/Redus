@@ -3,6 +3,7 @@
 //! Android UI and lifecycle integration live in the Android application.
 //! This crate owns project metadata, runtime contracts, and local hosting primitives.
 
+pub mod rust_service;
 pub mod static_host;
 
 use serde::{Deserialize, Serialize};
@@ -196,11 +197,13 @@ pub extern "system" fn Java_com_redus_app_NativeBridge_engineVersion(
         .into_raw()
 }
 
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-static ACTIVE_STATIC_HOST: OnceLock<Mutex<Option<static_host::StaticHost>>> = OnceLock::new();
+static ACTIVE_STATIC_HOSTS: OnceLock<Mutex<HashMap<u16, static_host::StaticHost>>> = OnceLock::new();
 
-/// Starts a static host; LAN binding is enabled only when explicitly requested.
+/// Starts a static host on the given port; multiple hosts may run concurrently on distinct ports.
+/// LAN binding is enabled only when explicitly requested.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_redus_app_NativeBridge_startStaticHost(
     mut env: JNIEnv,
@@ -212,25 +215,87 @@ pub extern "system" fn Java_com_redus_app_NativeBridge_startStaticHost(
     let result = (|| -> Result<String, String> {
         let root: String = env.get_string(&root).map_err(|error| error.to_string())?.into();
         let port = u16::try_from(port).map_err(|_| "invalid port".to_owned())?;
-        let host = static_host::StaticHost::start(root, port, allow_lan != 0).map_err(|error| error.to_string())?;
-        let address = host.address();
-        let slot = ACTIVE_STATIC_HOST.get_or_init(|| Mutex::new(None));
+        let slot = ACTIVE_STATIC_HOSTS.get_or_init(|| Mutex::new(HashMap::new()));
+        if port != 0 {
+            let active = slot.lock().map_err(|_| "host state is unavailable".to_owned())?;
+            if active.contains_key(&port) {
+                return Err(format!("port {port} is already in use by another Redus project"));
+            }
+        }
+        let host = static_host::StaticHost::start(root, port, allow_lan != 0)
+            .map_err(|error| error.to_string())?;
+        let bound_port = host.address().port();
         let mut active = slot.lock().map_err(|_| "host state is unavailable".to_owned())?;
-        *active = Some(host);
-        Ok(format!("http://127.0.0.1:{}", address.port()))
+        active.insert(bound_port, host);
+        Ok(format!("http://127.0.0.1:{bound_port}"))
     })();
 
     let message = result.unwrap_or_else(|error| format!("ERROR: {error}"));
     env.new_string(message).expect("could not allocate host URL").into_raw()
 }
 
-/// Stops the currently active static host, if one exists.
+/// Stops the static host running on a specific port.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_redus_app_NativeBridge_stopStaticHostOnPort(
+    _env: JNIEnv,
+    _this: JObject,
+    port: jni::sys::jint,
+) {
+    if let Ok(port) = u16::try_from(port)
+        && let Some(slot) = ACTIVE_STATIC_HOSTS.get()
+        && let Ok(mut active) = slot.lock()
+    {
+        active.remove(&port);
+    }
+}
+
+/// Stops all currently active static hosts.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_redus_app_NativeBridge_stopStaticHost(
     _env: JNIEnv,
     _this: JObject,
 ) {
-    if let Some(slot) = ACTIVE_STATIC_HOST.get()
+    if let Some(slot) = ACTIVE_STATIC_HOSTS.get()
+        && let Ok(mut active) = slot.lock()
+    {
+        active.clear();
+    }
+}
+
+static ACTIVE_RUST_SERVICE: OnceLock<Mutex<Option<rust_service::RustService>>> = OnceLock::new();
+
+/// Starts the embedded Rust backend API service on the given port.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_redus_app_NativeBridge_startRustService(
+    env: JNIEnv,
+    _this: JObject,
+    port: jni::sys::jint,
+    allow_lan: jboolean,
+) -> jstring {
+    let result = (|| -> Result<String, String> {
+        let port = u16::try_from(port).map_err(|_| "invalid port".to_owned())?;
+        let service = rust_service::RustService::start(port, allow_lan != 0)
+            .map_err(|error| error.to_string())?;
+        let bound_port = service.address().port();
+        let slot = ACTIVE_RUST_SERVICE.get_or_init(|| Mutex::new(None));
+        let mut active = slot.lock().map_err(|_| "service state is unavailable".to_owned())?;
+        *active = Some(service);
+        Ok(format!("http://127.0.0.1:{bound_port}"))
+    })();
+
+    let message = result.unwrap_or_else(|error| format!("ERROR: {error}"));
+    env.new_string(message)
+        .expect("could not allocate service URL")
+        .into_raw()
+}
+
+/// Stops the active embedded Rust backend API service.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_redus_app_NativeBridge_stopRustService(
+    _env: JNIEnv,
+    _this: JObject,
+) {
+    if let Some(slot) = ACTIVE_RUST_SERVICE.get()
         && let Ok(mut active) = slot.lock()
     {
         active.take();
