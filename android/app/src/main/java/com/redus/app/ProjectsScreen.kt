@@ -62,6 +62,7 @@ fun ProjectsScreen(
     onToggleLan: (Boolean) -> Unit,
     onUpdatePort: (ProjectItem, Int) -> Unit,
     onCreateProject: (String, Int) -> Unit,
+    onCreateRustProject: (String, Int) -> Unit,
     onImportFolder: () -> Unit,
     onCloneRepo: (url: String, branch: String, port: Int) -> Unit,
     onDeleteProject: (ProjectItem) -> Unit
@@ -69,6 +70,7 @@ fun ProjectsScreen(
     var editingPortProject by remember { mutableStateOf<ProjectItem?>(null) }
     var viewingFilesProject by remember { mutableStateOf<ProjectItem?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateRustDialog by remember { mutableStateOf(false) }
     var showCloneDialog by remember { mutableStateOf(false) }
 
     val activeHosts = HostSession.activeHosts
@@ -144,6 +146,23 @@ fun ProjectsScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("New site", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = { showCreateRustDialog = true },
+                        enabled = !HostSession.isBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Accent.copy(alpha = 0.35f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = AccentSoft,
+                            contentColor = AccentDark
+                        )
+                    ) {
+                        CodeIcon(color = AccentDark, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("New Rust API project", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     OutlinedButton(
                         onClick = onImportFolder,
@@ -251,6 +270,18 @@ fun ProjectsScreen(
             onCreate = { name, port ->
                 onCreateProject(name, port)
                 showCreateDialog = false
+            }
+        )
+    }
+
+    if (showCreateRustDialog) {
+        CreateProjectDialog(
+            defaultPort = (HostSession.projects.maxOfOrNull { it.port } ?: HostSession.defaultPort) + 1,
+            title = "New Rust API project",
+            onDismiss = { showCreateRustDialog = false },
+            onCreate = { name, port ->
+                onCreateRustProject(name, port)
+                showCreateRustDialog = false
             }
         )
     }
@@ -611,6 +642,7 @@ private fun EditPortDialog(
 @Composable
 private fun CreateProjectDialog(
     defaultPort: Int,
+    title: String = "New static website",
     onDismiss: () -> Unit,
     onCreate: (String, Int) -> Unit
 ) {
@@ -622,7 +654,7 @@ private fun CreateProjectDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CardBg,
-        title = { Text("New static website", fontWeight = FontWeight.Bold) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
