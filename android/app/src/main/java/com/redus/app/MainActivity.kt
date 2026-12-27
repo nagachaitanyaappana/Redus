@@ -27,6 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+object NativeBridge {
+    init {
+        System.loadLibrary("redus_core")
+    }
+
+    external fun engineVersion(): String
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +48,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RedusDashboard() {
+    val engineStatus = runCatching { NativeBridge.engineVersion() }
+        .getOrElse { "Rust engine not packaged yet" }
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -76,7 +86,7 @@ private fun RedusDashboard() {
                             fontWeight = FontWeight.Bold)
                         Text("Not running", fontSize = 22.sp,
                             fontWeight = FontWeight.SemiBold)
-                        Text("The hosting engine is not connected yet.",
+                        Text(engineStatus,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
