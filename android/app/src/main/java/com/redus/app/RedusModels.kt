@@ -338,6 +338,7 @@ object HostSession {
     fun attachDatabase(context: Context, projectId: String, databaseName: String?) {
         val index = projects.indexOfFirst { it.id == projectId }
         require(index >= 0) { "Project not found." }
+        require(projects[index].runtimeKind == "rust_api") { "Only Rust API projects can use managed databases right now." }
         require(!activeHosts.containsKey(projectId)) { "Stop this project before changing its database." }
         require(databaseName == null || SqliteManager.listDatabases(context).contains(databaseName)) {
             "Database does not exist."
