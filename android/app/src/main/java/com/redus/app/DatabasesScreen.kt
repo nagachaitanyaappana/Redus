@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -49,6 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DatabasesScreen(
@@ -63,6 +69,10 @@ fun DatabasesScreen(
     var queryResult by remember { mutableStateOf<QueryResult?>(null) }
     var showNewDbDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var dbInfo by remember { mutableStateOf<DbFileInfo?>(null) }
+    val scope = rememberCoroutineScope()
 
     fun refreshDatabases(selectName: String? = selectedDb) {
         val list = SqliteManager.listDatabases(context)
@@ -70,8 +80,43 @@ fun DatabasesScreen(
         dbFiles.addAll(list)
         selectedDb = selectName?.takeIf { it in list } ?: list.firstOrNull()
         tables.clear()
+        dbInfo = selectedDb?.let { db -> runCatching { SqliteManager.databaseInfo(context, db) }.getOrNull() }
         selectedDb?.let { db ->
             tables.addAll(runCatching { SqliteManager.listTables(context, db) }.getOrDefault(emptyList()))
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.sqlite3")
+    ) { uri ->
+        val db = selectedDb
+        if (uri != null && db != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { SqliteManager.exportDatabase(context, db, uri) }
+                }
+                result.onSuccess { onMessage("Backup exported: $db") }
+                    .onFailure { onMessage(it.message ?: "Backup export failed.") }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        SqliteManager.importDatabase(context, uri, "imported_${System.currentTimeMillis()}")
+                    }
+                }
+                result.onSuccess { name ->
+                    refreshDatabases(name)
+                    HostSession.addLog("INFO", "Imported SQLite backup $name")
+                    onMessage("Imported $name")
+                }.onFailure { onMessage(it.message ?: "Database import failed.") }
+            }
         }
     }
 
@@ -185,8 +230,57 @@ fun DatabasesScreen(
                             }
                         }
 
+                        OutlinedButton(
+                            onClick = { importLauncher.launch(arrayOf("application/octet-stream", "application/vnd.sqlite3", "*/*")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderColor)
+                        ) { Text("Import SQLite backup", fontSize = 12.sp) }
                         if (selectedDb != null) {
                             HorizontalDivider(color = BorderColor.copy(alpha = 0.7f))
+                            dbInfo?.let { info ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        "${formatDbSize(info.sizeBytes)} · ${info.tableCount} tables · modified ${java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(info.modifiedAt))}",
+                                        fontSize = 11.sp,
+                                        color = Muted
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                TextButton(onClick = {
+                                    val db = selectedDb ?: return@TextButton
+                                    exportLauncher.launch(db)
+                                }) { Text("Export backup", fontSize = 11.sp) }
+                                TextButton(onClick = { showRenameDialog = true }) {
+                                    Text("Rename", fontSize = 11.sp)
+                                }
+                                TextButton(onClick = {
+                                    val db = selectedDb ?: return@TextButton
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { SqliteManager.vacuum(context, db) }
+                                        }
+                                        result.onSuccess {
+                                            refreshDatabases(db)
+                                            onMessage("Database optimized")
+                                        }.onFailure { onMessage(it.message ?: "VACUUM failed.") }
+                                    }
+                                }) { Text("Optimize", fontSize = 11.sp) }
+                                TextButton(onClick = {
+                                    val db = selectedDb ?: return@TextButton
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { SqliteManager.integrityCheck(context, db) }
+                                        }
+                                        result.onSuccess { onMessage("Integrity: $it") }
+                                            .onFailure { onMessage(it.message ?: "Integrity check failed.") }
+                                    }
+                                }) { Text("Check", fontSize = 11.sp) }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -209,14 +303,7 @@ fun DatabasesScreen(
                                     }) {
                                         Text("Seed sample", fontSize = 12.sp)
                                     }
-                                    TextButton(onClick = {
-                                        val db = selectedDb ?: return@TextButton
-                                        SqliteManager.deleteDatabase(context, db)
-                                        HostSession.addLog("INFO", "Deleted SQLite DB $db")
-                                        onMessage("Deleted $db")
-                                        queryResult = null
-                                        refreshDatabases(null)
-                                    }) {
+                                    TextButton(onClick = { showDeleteDialog = true }) {
                                         Text("Delete", fontSize = 12.sp, color = DangerText)
                                     }
                                 }
@@ -395,6 +482,81 @@ fun DatabasesScreen(
         }
     }
 
+    if (showRenameDialog && selectedDb != null) {
+        var newName by remember(selectedDb) { mutableStateOf(selectedDb!!.removeSuffix(".db")) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = CardBg,
+            title = { Text("Rename database", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Database name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val old = selectedDb ?: return@Button
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { SqliteManager.renameDatabase(context, old, newName) }
+                        }
+                        result.onSuccess { renamed ->
+                            refreshDatabases(renamed)
+                            HostSession.projects.indices.forEach { index ->
+                                val project = HostSession.projects[index]
+                                if (project.databaseName == old) {
+                                    HostSession.projects[index] = project.copy(databaseName = renamed)
+                                }
+                            }
+                            HostSession.persistProjects(context)
+                            onMessage("Renamed database to $renamed")
+                            showRenameDialog = false
+                        }.onFailure { onMessage(it.message ?: "Rename failed.") }
+                    }
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteDialog && selectedDb != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            containerColor = CardBg,
+            title = { Text("Delete database?", fontWeight = FontWeight.Bold) },
+            text = { Text("This permanently deletes $selectedDb and its data. Projects linked to it will be unlinked.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val db = selectedDb ?: return@Button
+                        runCatching { SqliteManager.deleteDatabase(context, db) }
+                            .onSuccess {
+                                HostSession.projects.indices.forEach { index ->
+                                    val project = HostSession.projects[index]
+                                    if (project.databaseName == db) {
+                                        HostSession.projects[index] = project.copy(databaseName = null)
+                                    }
+                                }
+                                HostSession.persistProjects(context)
+                                HostSession.addLog("INFO", "Deleted SQLite DB $db")
+                                onMessage("Deleted $db")
+                                queryResult = null
+                                refreshDatabases(null)
+                            }
+                            .onFailure { onMessage(it.message ?: "Delete failed.") }
+                        showDeleteDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerText)
+                ) { Text("Delete permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
     if (showNewDbDialog) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
@@ -413,7 +575,10 @@ fun DatabasesScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val fileName = SqliteManager.createDatabase(context, name)
+                    val fileName = runCatching { SqliteManager.createDatabase(context, name) }.getOrElse {
+                        onMessage(it.message ?: "Could not create database.")
+                        return@Button
+                    }
                     refreshDatabases(fileName)
                     HostSession.addLog("INFO", "Created SQLite DB $fileName")
                     onMessage("Created $fileName")
@@ -544,4 +709,10 @@ private fun QueryResultView(result: QueryResult) {
             }
         }
     }
+}
+
+private fun formatDbSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(java.util.Locale.getDefault(), "%.2f MB", bytes / (1024.0 * 1024.0))
 }
