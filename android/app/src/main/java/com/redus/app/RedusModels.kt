@@ -322,6 +322,15 @@ object HostSession {
         val index = projects.indexOfFirst { it.id == projectId }
         require(index >= 0) { "Project not found." }
         projects[index] = projects[index].copy(name = cleanName)
+        if (projects[index].runtimeKind == "rust_api") {
+            File(projects[index].rootPath, "redus-project.json").writeText(
+                JSONObject()
+                    .put("name", cleanName)
+                    .put("runtime", "redus_embedded_rust_api")
+                    .put("version", 1)
+                    .toString(2)
+            )
+        }
         persistProjects(context)
         addLog("INFO", "Renamed project to \"$cleanName\"")
     }
@@ -343,7 +352,11 @@ object HostSession {
         projects.removeAll { it.id == project.id }
         runCatching { File(project.rootPath).deleteRecursively() }
         persistProjects(context)
-        addLog("INFO", "Deleted project \"${project.name}\"")
+        if (project.databaseName != null) {
+            addLog("INFO", "Deleted project \"${project.name}\"; kept database ${project.databaseName}")
+        } else {
+            addLog("INFO", "Deleted project \"${project.name}\"")
+        }
     }
 
     private fun parseProjects(json: String?): List<ProjectItem> {
