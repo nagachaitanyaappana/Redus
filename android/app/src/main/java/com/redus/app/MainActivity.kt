@@ -539,13 +539,20 @@ private fun importDocumentTree(context: Context, treeUri: Uri): ProjectItem {
     }
 
     copyRecursive(docId, targetDir)
+    val staticRoot = listOf("", "dist", "build", "out", "_site", "public")
+        .map { suffix -> if (suffix.isBlank()) targetDir else File(targetDir, suffix) }
+        .firstOrNull { File(it, "index.html").isFile }
+    if (staticRoot == null) {
+        targetDir.deleteRecursively()
+        error("No index.html found. Import a built static website folder (or a dist/build folder).")
+    }
     val nextPort = ((HostSession.projects.maxOfOrNull { it.port } ?: HostSession.defaultPort) + 1)
         .coerceIn(1024, 65535)
     return ProjectItem(
         id = id,
         name = folderName,
-        subtitle = "Imported static folder",
-        rootPath = targetDir.absolutePath,
+        subtitle = if (staticRoot == targetDir) "Imported static website" else "Imported static build · ${staticRoot.name}",
+        rootPath = staticRoot.absolutePath,
         port = nextPort,
         isBundled = false
     )
