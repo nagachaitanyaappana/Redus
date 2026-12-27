@@ -25,10 +25,10 @@ import java.util.UUID
 import java.util.zip.ZipInputStream
 
 enum class RedusTab(val label: String) {
-    OVERVIEW("Overview"),
+    OVERVIEW("Home"),
     PROJECTS("Projects"),
-    RUNTIMES("Runtimes"),
-    DATABASES("Databases")
+    RUNTIMES("Engine"),
+    DATABASES("Data")
 }
 
 data class ProjectItem(
