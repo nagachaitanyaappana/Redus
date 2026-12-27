@@ -256,7 +256,7 @@ fun DashboardScreen(
                                         ) {
                                             OpenIcon(color = Color.White, modifier = Modifier.size(13.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Open", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                            Text(if (project.runtimeKind == "rust_api") "Open API" else "Open site", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = { viewingFilesProject = project },
