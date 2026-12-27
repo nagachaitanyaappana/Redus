@@ -421,7 +421,12 @@ private fun ProjectCard(
             AnimatedVisibility(visible = hostedUrl != null) {
                 if (hostedUrl != null) {
                     UrlActionRow(
-                        label = if (runningHost.allowLan) "LOCAL · LAN ENABLED" else "LOCAL ADDRESS",
+                        label = when {
+                            project.runtimeKind == "rust_api" && runningHost.allowLan -> "RUST API · LAN ENABLED"
+                            project.runtimeKind == "rust_api" -> "RUST API BASE URL"
+                            runningHost.allowLan -> "LOCAL · LAN ENABLED"
+                            else -> "LOCAL ADDRESS"
+                        },
                         url = hostedUrl,
                         isCopied = copiedUrl == hostedUrl,
                         onCopy = { onCopyUrl(hostedUrl) },
