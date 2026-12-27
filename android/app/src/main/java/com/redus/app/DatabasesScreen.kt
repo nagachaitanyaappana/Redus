@@ -78,14 +78,20 @@ fun DatabasesScreen(
     val scope = rememberCoroutineScope()
 
     fun refreshDatabases(selectName: String? = selectedDb) {
-        val list = SqliteManager.listDatabases(context)
-        dbFiles.clear()
-        dbFiles.addAll(list)
-        selectedDb = selectName?.takeIf { it in list } ?: list.firstOrNull()
-        tables.clear()
-        dbInfo = selectedDb?.let { db -> runCatching { SqliteManager.databaseInfo(context, db) }.getOrNull() }
-        selectedDb?.let { db ->
-            tables.addAll(runCatching { SqliteManager.listTables(context, db) }.getOrDefault(emptyList()))
+        scope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                val list = SqliteManager.listDatabases(context)
+                val chosen = selectName?.takeIf { it in list } ?: list.firstOrNull()
+                val info = chosen?.let { runCatching { SqliteManager.databaseInfo(context, it) }.getOrNull() }
+                val tableList = chosen?.let { runCatching { SqliteManager.listTables(context, it) }.getOrDefault(emptyList()) }.orEmpty()
+                Triple(list, chosen, Pair(info, tableList))
+            }
+            dbFiles.clear()
+            dbFiles.addAll(snapshot.first)
+            selectedDb = snapshot.second
+            dbInfo = snapshot.third.first
+            tables.clear()
+            tables.addAll(snapshot.third.second)
         }
     }
 
@@ -189,9 +195,7 @@ fun DatabasesScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
-                                            selectedDb = fileName
-                                            tables.clear()
-                                            tables.addAll(runCatching { SqliteManager.listTables(context, fileName) }.getOrDefault(emptyList()))
+                                            refreshDatabases(fileName)
                                             queryResult = null
                                         },
                                     shape = RoundedCornerShape(10.dp),
@@ -334,7 +338,11 @@ fun DatabasesScreen(
                                         .clickable {
                                             val db = selectedDb ?: return@clickable
                                             sqlText = "SELECT * FROM \"${table.name}\" LIMIT 25;"
-                                            queryResult = SqliteManager.runQuery(context, db, sqlText)
+                                            scope.launch {
+                                                queryResult = withContext(Dispatchers.IO) {
+                                                    SqliteManager.runQuery(context, db, sqlText)
+                                                }
+                                            }
                                         }
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -404,13 +412,17 @@ fun DatabasesScreen(
                             Button(
                                 onClick = {
                                     val db = selectedDb ?: return@Button
-                                    val result = SqliteManager.runQuery(context, db, sqlText)
-                                    queryResult = result
-                                    refreshDatabases(db)
-                                    if (result.error != null) {
-                                        HostSession.addLog("ERROR", "SQL error in $db")
-                                    } else {
-                                        HostSession.addLog("INFO", "Ran SQL query on $db")
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            SqliteManager.runQuery(context, db, sqlText)
+                                        }
+                                        queryResult = result
+                                        refreshDatabases(db)
+                                        if (result.error != null) {
+                                            HostSession.addLog("ERROR", "SQL error in $db")
+                                        } else {
+                                            HostSession.addLog("INFO", "Ran SQL query on $db")
+                                        }
                                     }
                                 },
                                 modifier = Modifier
