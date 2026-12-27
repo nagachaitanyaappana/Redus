@@ -61,6 +61,7 @@ fun ProjectsScreen(
     onCopyUrl: (String) -> Unit,
     onToggleLan: (Boolean) -> Unit,
     onUpdatePort: (ProjectItem, Int) -> Unit,
+    onRenameProject: (ProjectItem, String) -> Unit,
     onCreateProject: (String, Int) -> Unit,
     onCreateRustProject: (String, Int) -> Unit,
     onImportFolder: () -> Unit,
@@ -68,6 +69,8 @@ fun ProjectsScreen(
     onDeleteProject: (ProjectItem) -> Unit
 ) {
     var editingPortProject by remember { mutableStateOf<ProjectItem?>(null) }
+    var renamingProject by remember { mutableStateOf<ProjectItem?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var viewingFilesProject by remember { mutableStateOf<ProjectItem?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showCreateRustDialog by remember { mutableStateOf(false) }
@@ -197,13 +200,30 @@ fun ProjectsScreen(
             }
 
             item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Search projects") },
+                    placeholder = { Text("Name, type, or database") }
+                )
+            }
+
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val visibleCount = HostSession.projects.count { project ->
+                        searchQuery.isBlank() ||
+                            project.name.contains(searchQuery, ignoreCase = true) ||
+                            project.subtitle.contains(searchQuery, ignoreCase = true) ||
+                            project.databaseName.orEmpty().contains(searchQuery, ignoreCase = true)
+                    }
                     Text(
-                        text = "All projects (${HostSession.projects.size})",
+                        text = "All projects ($visibleCount)",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Ink
@@ -216,7 +236,15 @@ fun ProjectsScreen(
                 }
             }
 
-            items(HostSession.projects, key = { it.id }) { project ->
+            items(
+                HostSession.projects.filter { project ->
+                    searchQuery.isBlank() ||
+                        project.name.contains(searchQuery, ignoreCase = true) ||
+                        project.subtitle.contains(searchQuery, ignoreCase = true) ||
+                        project.databaseName.orEmpty().contains(searchQuery, ignoreCase = true)
+                },
+                key = { it.id }
+            ) { project ->
                 val runningHost = activeHosts[project.id]
                 ProjectCard(
                     project = project,
@@ -228,6 +256,7 @@ fun ProjectsScreen(
                     onCopyUrl = onCopyUrl,
                     onViewFiles = { viewingFilesProject = project },
                     onEditPort = { editingPortProject = project },
+                    onRename = { renamingProject = project },
                     onDelete = { onDeleteProject(project) }
                 )
             }
@@ -259,6 +288,17 @@ fun ProjectsScreen(
             onSave = { newPort ->
                 onUpdatePort(project, newPort)
                 editingPortProject = null
+            }
+        )
+    }
+
+    renamingProject?.let { project ->
+        RenameProjectDialog(
+            project = project,
+            onDismiss = { renamingProject = null },
+            onSave = { name ->
+                onRenameProject(project, name)
+                renamingProject = null
             }
         )
     }
@@ -316,6 +356,7 @@ private fun ProjectCard(
     onCopyUrl: (String) -> Unit,
     onViewFiles: () -> Unit,
     onEditPort: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isLive = runningHost != null
@@ -364,6 +405,9 @@ private fun ProjectCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    project.databaseName?.let { dbName ->
+                        Text("DB · $dbName", fontSize = 10.sp, color = AccentDark, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 StatusPill(
                     label = if (isLive) "PORT ${runningHost.port}" else "PORT ${project.port}",
@@ -475,6 +519,13 @@ private fun ProjectCard(
                         Text("View files", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
                     }
                     if (!isLive && !project.isBundled) {
+                        OutlinedButton(
+                            onClick = onRename,
+                            modifier = Modifier.height(38.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderColor),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = CardBg, contentColor = SecondaryInk)
+                        ) { Text("Rename", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                         OutlinedButton(
                             onClick = onDelete,
                             modifier = Modifier.height(38.dp),
@@ -636,6 +687,35 @@ private fun EditPortDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
+    )
+}
+
+@Composable
+private fun RenameProjectDialog(
+    project: ProjectItem,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var name by remember(project.id) { mutableStateOf(project.name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        title = { Text("Rename project", fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Project name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { if (name.isNotBlank()) onSave(name.trim()) }, enabled = name.isNotBlank()) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
