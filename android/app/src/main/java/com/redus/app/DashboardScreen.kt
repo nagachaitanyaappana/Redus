@@ -228,7 +228,7 @@ fun DashboardScreen(
                                         StatusPill("LIVE", LiveSoft, LiveBorder, LiveGreen, dotColor = LiveDot)
                                     }
                                     UrlActionRow(
-                                        label = "LOCAL ADDRESS",
+                                        label = if (project.runtimeKind == "rust_api") "API BASE URL" else "LOCAL ADDRESS",
                                         url = host.url,
                                         isCopied = copiedUrl == host.url,
                                         onCopy = { onCopyUrl(host.url) },
