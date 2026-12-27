@@ -179,7 +179,10 @@ fn serve_api(mut stream: TcpStream, port: u16, started_at: Instant, db_path: &Pa
                 for row in rows { items.push(row?); }
                 Ok(items)
             }) {
-                Ok(items) => json_response(&mut stream, 200, "OK", json!({"items":items,"count":items.len()}), head),
+                Ok(items) => {
+                    let count = items.len();
+                    json_response(&mut stream, 200, "OK", json!({"items":items,"count":count}), head)
+                },
                 Err(error) => json_response(&mut stream, 500, "Internal Server Error", json!({"error":error.to_string()}), head)
             }
         }
