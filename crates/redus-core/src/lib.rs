@@ -267,19 +267,21 @@ static ACTIVE_RUST_SERVICES: OnceLock<Mutex<HashMap<u16, rust_service::RustServi
 /// Starts the embedded Rust backend API service on the given port.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_redus_app_NativeBridge_startRustService(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _this: JObject,
+    db_path: JString,
     port: jni::sys::jint,
     allow_lan: jboolean,
 ) -> jstring {
     let result = (|| -> Result<String, String> {
+        let db_path: String = env.get_string(&db_path).map_err(|error| error.to_string())?.into();
         let port = u16::try_from(port).map_err(|_| "invalid port".to_owned())?;
         let slot = ACTIVE_RUST_SERVICES.get_or_init(|| Mutex::new(HashMap::new()));
         let mut active = slot.lock().map_err(|_| "service state is unavailable".to_owned())?;
         if active.contains_key(&port) {
             return Err(format!("port {port} is already used by another Redus service"));
         }
-        let service = rust_service::RustService::start(port, allow_lan != 0)
+        let service = rust_service::RustService::start(db_path, port, allow_lan != 0)
             .map_err(|error| error.to_string())?;
         let bound_port = service.address().port();
         active.insert(bound_port, service);
