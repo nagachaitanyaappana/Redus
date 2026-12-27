@@ -81,10 +81,10 @@ fun RuntimesScreen(
             ),
             RuntimeEntry(
                 name = "Rust backend service",
-                detail = "Embedded JSON API router (/api/health, /info, /routes, /echo)",
+                detail = "Native Rust HTTP API with persistent SQLite CRUD endpoints",
                 statusLabel = if (serviceLive) "LIVE" else "READY",
                 available = HostSession.engineVersion != null,
-                note = "Runs natively inside libredus_core.so. Custom Rust binaries require host cross-compilation."
+                note = "Per-project API template: GET/POST/PUT/DELETE /api/items plus health and route metadata. Custom user-compiled Rust executables are not yet supported on Android."
             ),
             RuntimeEntry(
                 name = "SQLite engine",
