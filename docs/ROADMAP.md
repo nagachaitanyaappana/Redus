@@ -3,14 +3,14 @@
 ## Milestone 0 — Foundation
 - [x] Define universal, adapter-based product direction.
 - [x] Create Rust workspace and core project model.
-- [ ] Add Android application shell.
-- [ ] Add JNI bridge and Android ABI build instructions.
+- [x] Add Android application shell.
+- [x] Add JNI bridge and Android ABI build instructions.
 
 ## Milestone 1 — Useful local host
 - [ ] Import a static website from app-accessible storage.
-- [ ] Serve it on loopback.
-- [ ] Show project status and logs.
-- [ ] Stop and restart hosting from the UI.
+- [x] Serve a bundled static website on loopback.
+- [x] Show basic engine and host status.
+- [x] Start and stop the demo host from the UI.
 
 ## Milestone 2 — Runtime adapters
 - [ ] Define runtime capability and lifecycle interfaces.
