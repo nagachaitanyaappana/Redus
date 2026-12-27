@@ -124,13 +124,7 @@ fun DatabasesScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (SqliteManager.listDatabases(context).isEmpty()) {
-            val defaultDb = SqliteManager.createDatabase(context, "redus_app")
-            SqliteManager.seedSampleTable(context, defaultDb)
-            refreshDatabases(defaultDb)
-        } else {
-            refreshDatabases()
-        }
+        refreshDatabases()
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -150,13 +144,13 @@ fun DatabasesScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Databases", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
                         Text(
-                            "Optional local SQLite studio & DB profiles.",
+                            "Local SQLite databases, SQL console and backups.",
                             fontSize = 13.sp,
                             color = Muted
                         )
                     }
                     StatusPill(
-                        label = "OPTIONAL",
+                        label = "LOCAL",
                         containerColor = SubtleBg,
                         borderColor = BorderColor,
                         contentColor = SecondaryInk
@@ -298,13 +292,12 @@ fun DatabasesScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(onClick = {
                                         val db = selectedDb ?: return@TextButton
-                                        SqliteManager.seedSampleTable(context, db)
-                                        refreshDatabases(db)
-                                        sqlText = "SELECT * FROM notes LIMIT 20;"
+                                        sqlText = "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);"
                                         queryResult = SqliteManager.runQuery(context, db, sqlText)
-                                        HostSession.addLog("INFO", "Seeded sample table in $db")
+                                        refreshDatabases(db)
+                                        HostSession.addLog("INFO", "Created starter items table in $db")
                                     }) {
-                                        Text("Seed sample", fontSize = 12.sp)
+                                        Text("Create starter table", fontSize = 12.sp)
                                     }
                                     TextButton(onClick = { showDeleteDialog = true }) {
                                         Text("Delete", fontSize = 12.sp, color = DangerText)
@@ -378,8 +371,9 @@ fun DatabasesScreen(
                             ) {
                                 listOf(
                                     "Tables" to "SELECT name FROM sqlite_master WHERE type='table';",
-                                    "Notes" to "SELECT * FROM notes LIMIT 20;",
-                                    "Count" to "SELECT COUNT(*) AS total FROM notes;"
+                                    "Schema" to "SELECT name, sql FROM sqlite_master WHERE type='table';",
+                                    "Count" to "SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';",
+                                    "Test" to "SELECT 1 AS connection_test;"
                                 ).forEach { (label, query) ->
                                     Surface(
                                         modifier = Modifier
@@ -444,7 +438,7 @@ fun DatabasesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("External DB profiles", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("Remote DB bookmarks", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
                     OutlinedButton(
                         onClick = { showProfileDialog = true },
                         shape = RoundedCornerShape(10.dp),
@@ -455,7 +449,7 @@ fun DatabasesScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "PostgreSQL / MySQL / MariaDB servers are not embedded on Android yet. Save host profiles here (no passwords stored).",
+                    "Connection bookmarks only. Redus does not run or connect to PostgreSQL, MySQL or MariaDB yet.",
                     fontSize = 12.sp,
                     color = Muted
                 )
