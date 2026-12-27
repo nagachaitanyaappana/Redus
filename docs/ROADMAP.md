@@ -1,36 +1,46 @@
 # Roadmap
 
 ## Milestone 0 — Foundation
-- [x] Define universal, adapter-based product direction.
-- [x] Create Rust workspace and core project model.
-- [x] Add Android application shell.
-- [x] Add JNI bridge and Android ABI build instructions.
+- [x] Rust workspace, project model and SQLite metadata registry.
+- [x] Android Compose shell and JNI bridge.
+- [x] Android ABI build script and Rust CI.
 
-## Milestone 1 — Static website hosting
-- [x] Serve a bundled static website.
-- [x] Show engine and host status in the dashboard.
-- [x] Start and stop the demo host from the UI.
-- [x] Keep loopback hosting as the default.
-- [x] Add explicit opt-in LAN binding and show device IPv4 URLs.
-- [ ] Import a static website from app-accessible storage.
-- [ ] Support multiple independently managed static projects.
+## Milestone 1 — Static websites
+- [x] Create starter sites and import built static folders.
+- [x] Clone public GitHub/GitLab repository archives.
+- [x] Serve static files, MIME types, HEAD requests and SPA fallback.
+- [x] Per-project ports, search, rename, file browser and start/stop.
+- [x] Private loopback default and opt-in LAN sharing.
+- [ ] Per-project access tokens and TLS.
+- [ ] Persistent foreground-service hosting and lifecycle recovery.
+- [ ] Multiple concurrent HTTP worker limits and request metrics.
 
-## Milestone 2 — Runtime adapters
-- [x] Define a runtime capability contract.
-- [ ] Add Rust runtime after Android execution feasibility tests.
-- [ ] Add Node.js and Python only after packaging and process tests.
-- [ ] Add lifecycle supervision, logs, health checks, and resource controls.
+## Milestone 2 — Rust API projects
+- [x] Create multiple Rust API project entries.
+- [x] Provision one managed SQLite database per Rust API project.
+- [x] Embedded Rust HTTP service with health/info/routes endpoints.
+- [x] Persistent SQLite-backed item CRUD endpoints.
+- [x] Per-project port, start/stop and LAN binding.
+- [ ] User-defined Rust route handlers / project code compilation.
+- [ ] Arbitrary precompiled Rust executable support after Android sandbox validation.
+- [ ] Per-project environment variables, logs and health monitoring.
 
-## Milestone 3 — Databases
-- [x] Add SQLite-backed Redus project metadata registry.
-- [ ] Add app-project SQLite database management.
-- [ ] Evaluate Android-compatible PostgreSQL and MySQL/MariaDB options.
-- [ ] Add per-project connection settings and credentials handling.
+## Milestone 3 — SQLite management
+- [x] Create/list SQLite databases and inspect tables/row counts.
+- [x] SQL console with bounded result output.
+- [x] Import/export backups, rename, delete, VACUUM and integrity check.
+- [x] Associate a database with a project.
+- [x] Protect active project databases from rename/delete.
+- [ ] Table editor, schema designer and migration history.
+- [ ] Scheduled backups and restore points.
 
-## Milestone 4 — Project operations
-- [ ] File picker and project import.
-- [ ] Git-based project import.
-- [ ] Environment variable editor.
-- [ ] Persistent foreground hosting notification and lifecycle handling.
-- [ ] Per-project network access settings and LAN access warnings.
-- [ ] Automated Android build and device-level integration tests.
+## Milestone 4 — Other database engines
+- [ ] Evaluate embedded PostgreSQL compatibility and resource cost.
+- [ ] Evaluate MySQL/MariaDB and Redis feasibility on Android.
+- [ ] Add real connection drivers and secret storage for remote profiles.
+
+## Milestone 5 — Release hardening
+- [ ] Android instrumentation and physical-device LAN tests.
+- [ ] Request limits, authentication, TLS and safe CORS defaults.
+- [ ] Background service, notification controls and restart recovery.
+- [ ] Runtime resource budgets and diagnostics.
