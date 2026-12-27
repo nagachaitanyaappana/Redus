@@ -329,6 +329,7 @@ object HostSession {
     fun attachDatabase(context: Context, projectId: String, databaseName: String?) {
         val index = projects.indexOfFirst { it.id == projectId }
         require(index >= 0) { "Project not found." }
+        require(!activeHosts.containsKey(projectId)) { "Stop this project before changing its database." }
         require(databaseName == null || SqliteManager.listDatabases(context).contains(databaseName)) {
             "Database does not exist."
         }
@@ -433,6 +434,9 @@ object SqliteManager {
     }
 
     fun renameDatabase(context: Context, oldName: String, rawNewName: String): String {
+        require(HostSession.projects.none { it.databaseName == oldName && HostSession.activeHosts.containsKey(it.id) }) {
+            "Stop every project using this database before renaming it."
+        }
         val oldFile = safeDbFile(context, oldName)
         require(oldFile.isFile) { "Database does not exist." }
         val safe = rawNewName.trim().removeSuffix(".db")
@@ -449,6 +453,9 @@ object SqliteManager {
     }
 
     fun deleteDatabase(context: Context, fileName: String) {
+        require(HostSession.projects.none { it.databaseName == fileName && HostSession.activeHosts.containsKey(it.id) }) {
+            "Stop every project using this database before deleting it."
+        }
         val file = safeDbFile(context, fileName)
         if (!file.exists()) return
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
