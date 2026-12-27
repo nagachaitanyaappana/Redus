@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -299,6 +299,7 @@ fn respond(stream: &mut TcpStream, code: u16, reason: &str, content_type: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn temp_db(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!("redus-{label}-{}.db", std::process::id()))
