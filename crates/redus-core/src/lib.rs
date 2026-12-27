@@ -1,14 +1,16 @@
 //! Redus core library.
 //!
 //! Android UI and lifecycle integration live in the Android application.
-//! This crate owns platform-independent project and runtime domain types.
+//! This crate owns project metadata, runtime contracts, and local hosting primitives.
+
+pub mod static_host;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use rusqlite::{params, Connection};
 use thiserror::Error;
 use uuid::Uuid;
-use jni::objects::JObject;
+use jni::objects::{JObject, JString};
 use jni::sys::jstring;
 use jni::JNIEnv;
 
@@ -222,4 +224,44 @@ pub extern "system" fn Java_com_redus_app_NativeBridge_engineVersion(
     env.new_string(concat!("Redus Rust engine ", env!("CARGO_PKG_VERSION")))
         .expect("could not allocate Java version string")
         .into_raw()
+}
+
+use std::sync::{Mutex, OnceLock};
+
+static ACTIVE_STATIC_HOST: OnceLock<Mutex<Option<static_host::StaticHost>>> = OnceLock::new();
+
+/// Starts a loopback-only static host and returns its local URL.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_redus_app_NativeBridge_startStaticHost(
+    mut env: JNIEnv,
+    _this: JObject,
+    root: JString,
+    port: jni::sys::jint,
+) -> jstring {
+    let result = (|| -> Result<String, String> {
+        let root: String = env.get_string(&root).map_err(|error| error.to_string())?.into();
+        let port = u16::try_from(port).map_err(|_| "invalid port".to_owned())?;
+        let host = static_host::StaticHost::start(root, port).map_err(|error| error.to_string())?;
+        let address = host.address();
+        let slot = ACTIVE_STATIC_HOST.get_or_init(|| Mutex::new(None));
+        let mut active = slot.lock().map_err(|_| "host state is unavailable".to_owned())?;
+        *active = Some(host);
+        Ok(format!("http://127.0.0.1:{}", address.port()))
+    })();
+
+    let message = result.unwrap_or_else(|error| format!("ERROR: {error}"));
+    env.new_string(message).expect("could not allocate host URL").into_raw()
+}
+
+/// Stops the currently active static host, if one exists.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_redus_app_NativeBridge_stopStaticHost(
+    _env: JNIEnv,
+    _this: JObject,
+) {
+    if let Some(slot) = ACTIVE_STATIC_HOST.get() {
+        if let Ok(mut active) = slot.lock() {
+            active.take();
+        }
+    }
 }
