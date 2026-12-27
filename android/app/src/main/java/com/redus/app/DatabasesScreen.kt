@@ -613,8 +613,11 @@ fun DatabasesScreen(
                 Button(
                     onClick = {
                         val db = selectedDb ?: return@Button
-                        runCatching { SqliteManager.deleteDatabase(context, db) }
-                            .onSuccess {
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { SqliteManager.deleteDatabase(context, db) }
+                            }
+                            result.onSuccess {
                                 HostSession.projects.indices.forEach { index ->
                                     val project = HostSession.projects[index]
                                     if (project.databaseName == db) {
@@ -626,8 +629,8 @@ fun DatabasesScreen(
                                 onMessage("Deleted $db")
                                 queryResult = null
                                 refreshDatabases(null)
-                            }
-                            .onFailure { onMessage(it.message ?: "Delete failed.") }
+                            }.onFailure { onMessage(it.message ?: "Delete failed.") }
+                        }
                         showDeleteDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DangerText)
