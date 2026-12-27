@@ -104,7 +104,7 @@ object NativeBridge {
     external fun startStaticHost(root: String, port: Int, allowLan: Boolean): String
     external fun stopStaticHostOnPort(port: Int)
     external fun stopStaticHost()
-    external fun startRustService(port: Int, allowLan: Boolean): String
+    external fun startRustService(databasePath: String, port: Int, allowLan: Boolean): String
     external fun stopRustServiceOnPort(port: Int)
     external fun stopRustService()
 }
@@ -293,6 +293,7 @@ object HostSession {
         val cleanName = rawName.trim().ifBlank { "Rust API" }
         val id = UUID.randomUUID().toString().take(8)
         val dir = File(context.filesDir, "projects/$id").apply { mkdirs() }
+        val databaseName = SqliteManager.createDatabase(context, "rust_api_$id")
         File(dir, "redus-project.json").writeText(
             JSONObject()
                 .put("name", cleanName)
@@ -306,7 +307,8 @@ object HostSession {
             subtitle = "Rust API · embedded native service",
             rootPath = dir.absolutePath,
             port = port,
-            runtimeKind = "rust_api"
+            runtimeKind = "rust_api",
+            databaseName = databaseName
         )
         projects.add(item)
         persistProjects(context)
@@ -392,6 +394,9 @@ object HostSession {
 
 object SqliteManager {
     private fun dbDir(context: Context): File = File(context.filesDir, "redus_dbs").apply { mkdirs() }
+
+    fun databasePath(context: Context, fileName: String): String =
+        safeDbFile(context, fileName).absolutePath
 
     private fun safeDbFile(context: Context, fileName: String): File {
         require(fileName.matches(Regex("[A-Za-z0-9_-]+\\.db"))) { "Invalid database file name." }
