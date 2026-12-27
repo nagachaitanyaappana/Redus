@@ -38,6 +38,22 @@ The initial milestone focuses on the Android shell, Rust core, project metadata,
 - `crates/redus-core/` — Rust project and runtime orchestration domain.
 - `docs/` — architecture, compatibility matrix, and roadmap.
 
-## Development status
+## Current implementation
 
-Early foundation. The repository currently contains architecture and core scaffolding; it is not yet a release-ready APK.
+- Android Compose dashboard shell.
+- Rust workspace and project domain model.
+- SQLite-backed project metadata registry with in-memory tests.
+- Runtime adapter capability interface.
+- JNI engine-version handshake.
+- Rust CI workflow for formatting, tests, and Clippy.
+
+## Not implemented yet
+
+- Static-site HTTP server.
+- Project import and file picker flow.
+- Start/stop process supervisor.
+- Working runtime adapters for Node.js, Python, Java, Go, or Rust project execution.
+- Hosted database server management.
+- LAN sharing controls and background hosting service.
+
+The repository is an early development scaffold, not a release-ready APK. See [the roadmap](docs/ROADMAP.md) for the implementation sequence.
