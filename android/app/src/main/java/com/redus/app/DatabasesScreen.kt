@@ -297,9 +297,13 @@ fun DatabasesScreen(
                                     TextButton(onClick = {
                                         val db = selectedDb ?: return@TextButton
                                         sqlText = "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);"
-                                        queryResult = SqliteManager.runQuery(context, db, sqlText)
-                                        refreshDatabases(db)
-                                        HostSession.addLog("INFO", "Created starter items table in $db")
+                                        scope.launch {
+                                            queryResult = withContext(Dispatchers.IO) {
+                                                SqliteManager.runQuery(context, db, sqlText)
+                                            }
+                                            refreshDatabases(db)
+                                            HostSession.addLog("INFO", "Created starter items table in $db")
+                                        }
                                     }) {
                                         Text("Create starter table", fontSize = 12.sp)
                                     }
