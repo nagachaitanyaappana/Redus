@@ -320,13 +320,13 @@ fun DatabasesScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Project connections", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                                    val linkedCount = HostSession.projects.count { it.databaseName == selectedDb }
+                                    val linkedCount = HostSession.projects.count { it.runtimeKind == "rust_api" && it.databaseName == selectedDb }
                                     Text("$linkedCount project(s) linked to this database", fontSize = 11.sp, color = Muted)
                                 }
                                 OutlinedButton(
                                     onClick = {
                                         linkedProjectIds.clear()
-                                        linkedProjectIds.addAll(HostSession.projects.filter { it.databaseName == selectedDb }.map { it.id })
+                                        linkedProjectIds.addAll(HostSession.projects.filter { it.runtimeKind == "rust_api" && it.databaseName == selectedDb }.map { it.id })
                                         showLinkDialog = true
                                     },
                                     shape = RoundedCornerShape(10.dp),
@@ -523,7 +523,7 @@ fun DatabasesScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Choose which Redus projects use $selectedDb.", fontSize = 12.sp, color = Muted)
-                    HostSession.projects.forEach { project ->
+                    HostSession.projects.filter { it.runtimeKind == "rust_api" }.forEach { project ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
