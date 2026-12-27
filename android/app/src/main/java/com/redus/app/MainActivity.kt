@@ -56,16 +56,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyAssetFolder(assetPath: String, destination: File) {
-        destination.mkdirs()
         val children = assets.list(assetPath).orEmpty()
         if (children.isEmpty()) {
+            if (destination.isDirectory) {
+                destination.deleteRecursively()
+            }
+            destination.parentFile?.mkdirs()
             assets.open(assetPath).use { input ->
                 destination.outputStream().use { output -> input.copyTo(output) }
             }
-            return
-        }
-        children.forEach { child ->
-            copyAssetFolder("$assetPath/$child", File(destination, child))
+        } else {
+            if (destination.isFile) {
+                destination.delete()
+            }
+            destination.mkdirs()
+            children.forEach { child ->
+                copyAssetFolder("$assetPath/$child", File(destination, child))
+            }
         }
     }
 }
