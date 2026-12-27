@@ -66,7 +66,7 @@ fun DatabasesScreen(
     val dbFiles = remember { mutableStateListOf<String>() }
     var selectedDb by remember { mutableStateOf<String?>(null) }
     val tables = remember { mutableStateListOf<TableSummary>() }
-    var sqlText by remember { mutableStateOf("SELECT * FROM notes LIMIT 20;") }
+    var sqlText by remember { mutableStateOf("SELECT name, sql FROM sqlite_master WHERE type='table';") }
     var queryResult by remember { mutableStateOf<QueryResult?>(null) }
     var showNewDbDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -665,7 +665,7 @@ fun DatabasesScreen(
         AlertDialog(
             onDismissRequest = { showProfileDialog = false },
             containerColor = CardBg,
-            title = { Text("External DB profile", fontWeight = FontWeight.Bold) },
+            title = { Text("Remote connection bookmark", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
