@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use rusqlite::{params, Connection};
 use thiserror::Error;
 use uuid::Uuid;
+use jni::objects::JObject;
+use jni::sys::jstring;
+use jni::JNIEnv;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -207,4 +210,16 @@ mod tests {
             Err(CoreError::EmptyProjectName)
         ));
     }
+}
+
+
+/// JNI entry point used by Android to verify that the Rust engine is loaded.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_redus_app_NativeBridge_engineVersion(
+    mut env: JNIEnv,
+    _this: JObject,
+) -> jstring {
+    env.new_string(concat!("Redus Rust engine ", env!("CARGO_PKG_VERSION")))
+        .expect("could not allocate Java version string")
+        .into_raw()
 }
