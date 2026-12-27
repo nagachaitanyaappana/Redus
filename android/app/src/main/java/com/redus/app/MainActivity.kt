@@ -424,6 +424,11 @@ private fun RedusApp(demoRootFile: File) {
                             HostSession.updateProjectPort(context, project.id, newPort)
                             showMessage("${project.name} port set to $newPort")
                         },
+                        onRenameProject = { project, newName ->
+                            runCatching { HostSession.renameProject(context, project.id, newName) }
+                                .onSuccess { showMessage("Renamed project to $newName") }
+                                .onFailure { showMessage(it.message ?: "Could not rename project.") }
+                        },
                         onCreateProject = { name, port ->
                             val created = HostSession.createStarterProject(context, name, port)
                             showMessage("Created ${created.name} (:$port)")
