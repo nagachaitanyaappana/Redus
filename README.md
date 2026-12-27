@@ -1,52 +1,65 @@
 # Redus
 
-**A local web-application hosting and management platform for Android.**
+**A local-first Android hosting workspace powered by Rust.**
 
-Redus is built around a Rust engine and a native Android interface. Its long-term direction is a capability-based platform for managing static sites, application runtimes, and databases on Android.
+Redus currently focuses on static websites and per-project Rust API services. The Android app provides project operations and a local SQLite studio.
 
-## Product direction
+## Implemented
 
-- Rust provides the hosting engine and project primitives.
-- Kotlin + Jetpack Compose provides the Android interface and lifecycle integration.
-- SQLite stores Redus configuration and project metadata.
-- Runtime adapters add support for hosted application technologies.
-- Database adapters manage supported database engines.
+### Static websites
+- Create a starter website, import a built website folder, or clone a public GitHub/GitLab repository archive.
+- Serve HTML, CSS, JavaScript, images, fonts, JSON and WASM.
+- SPA fallback for extension-less routes.
+- Per-project ports, start/stop, preview, copy URL, file browser, search and rename.
+- Private loopback hosting by default; opt-in LAN sharing.
 
-Runtime support will be added incrementally and marked available only after Android compatibility testing.
+### Rust API projects
+- Create multiple independently managed Rust API projects.
+- Each project gets its own SQLite database.
+- Rust service is compiled into Redus and runs natively through JNI.
+- Built-in JSON API: health, info, route listing, and persistent item CRUD.
+- Routes: `GET /api/items`, `POST /api/items`, `PUT /api/items/:id`, `DELETE /api/items/:id`.
+- Per-project port, start/stop and LAN setting.
 
-## Current implementation
+**Important runtime boundary:** this is a Redus-embedded Rust API runtime/template, not yet a general runner for arbitrary Rust source repositories or uploaded ELF executables. Android app sandbox and executable-loading restrictions need a separate, tested packaging design before claiming arbitrary Rust binary support.
 
-- Android Compose dashboard with a bundled demo website.
-- Rust workspace, project model, and SQLite-backed project metadata registry.
-- JNI bridge for engine status and host controls.
-- Static HTTP server supporting GET and HEAD, MIME types, and path traversal protection.
-- Private loopback hosting by default.
-- Explicit opt-in LAN hosting, with local IPv4 addresses shown in the dashboard.
-- Rust CI workflow for tests and Clippy.
+### SQLite studio
+- Create and browse local SQLite databases.
+- View table names and row counts.
+- Run SQL with bounded result display.
+- Create a starter schema, rename, delete, optimize (VACUUM), and run integrity checks.
+- Import and export SQLite backups.
+- Link databases to projects; Rust API projects are provisioned with their own database.
+- Prevent rename/delete while a linked project is running.
+
+Remote PostgreSQL/MySQL bookmarks are informational only; Redus does not run or connect to those servers yet.
 
 ## Network access
 
-Private mode listens only on `127.0.0.1`. LAN mode listens on all IPv4 interfaces and lets devices on the same reachable network open the site using the phone's IP address and selected port.
+Private mode binds to `127.0.0.1`. LAN mode binds to `0.0.0.0` only when enabled before starting a project. The Projects screen displays reachable phone IPv4 URLs.
 
-LAN mode is opt-in and only shares the selected static website. Current LAN HTTP is unencrypted and does not authenticate visitors. Use it only on a trusted private network; do not place secrets or private files in the shared website. Stop the host to close access.
-
-## Planned features
-
-- Import websites from device storage or Git.
-- Manage multiple projects and their ports.
-- Runtime adapters for Rust, Node.js, Python, Java, and Go.
-- Process supervision, logs, health checks, and resource limits.
-- Foreground-service support for user-visible background hosting.
-- Database management and per-project connection settings.
+LAN HTTP currently has no TLS or visitor authentication. The embedded Rust API includes write endpoints, so only enable LAN access on a trusted network. Do not expose sensitive data. Stop the project to close its listener.
 
 ## Android constraints
 
-Android is not a conventional Linux server environment. App sandboxing, executable compatibility, foreground-service rules, storage access, battery optimization, and available RAM affect which runtimes can run reliably. Redus will use capability detection and explicit runtime adapters rather than promise unrestricted Docker compatibility.
+Redus does not assume Docker or a conventional Linux server environment. Android app sandboxing, ABI compatibility, process restrictions, foreground-service rules, battery management and available RAM constrain arbitrary runtimes. Background hosting is not yet guaranteed after the app is swiped away or the OS reclaims it.
 
-## Repository structure
+## Build
 
-- `android/` — native Android application.
-- `crates/redus-core/` — Rust project and hosting primitives.
-- `docs/` — architecture, compatibility matrix, and roadmap.
+Requirements: Android Studio / SDK 36, JDK 17, Android NDK, Rust stable, Android Rust targets, and `cargo-ndk`.
 
-This is an early development build, not a release-ready hosting platform. Arbitrary runtime execution, project import, background hosting, TLS, and visitor authentication are not implemented yet.
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi
+cargo install cargo-ndk
+bash android/build-rust.sh
+```
+
+Open `android/` in Android Studio using Gradle 8.13, or run `gradle --no-daemon -p android assembleDebug` with Gradle 8.13 installed.
+
+## Repository
+
+- `android/` — native Android app and Compose UI.
+- `crates/redus-core/` — Rust engine, static server and Rust API service.
+- `docs/` — architecture and roadmap.
+
+Redus is an early development build. Always test the generated APK on a physical device before relying on it as a server.
