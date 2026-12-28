@@ -167,15 +167,16 @@ class RedusHostingService : Service() {
                         project.databaseName?.let { SqliteManager.databasePath(this, it) }
                             ?: error("No SQLite database attached."),
                         project.port,
-                        HostSession.lanAccess
+                        prefs.getBoolean("lan_$id", HostSession.lanAccess)
                     )
                 } else {
-                    NativeBridge.startStaticHost(project.rootPath, project.port, HostSession.lanAccess)
+                    NativeBridge.startStaticHost(project.rootPath, project.port, prefs.getBoolean("lan_$id", HostSession.lanAccess))
                 }
             }
             result.onSuccess { url ->
                 val boundPort = url.substringAfterLast(':').toIntOrNull() ?: project.port
-                HostSession.activeHosts[id] = RunningHost(id, url, boundPort, HostSession.lanAccess)
+                val allowLan = prefs.getBoolean("lan_$id", HostSession.lanAccess)
+                HostSession.activeHosts[id] = RunningHost(id, url, boundPort, allowLan)
                 HostSession.addLog("INFO", "Resumed ${project.name} on :$boundPort")
             }.onFailure {
                 HostSession.addLog("ERROR", "Could not resume ${project.name}: ${it.message}")
@@ -197,7 +198,9 @@ class RedusHostingService : Service() {
     }
 
     private fun rememberActiveIds() {
-        prefs.edit().putStringSet(KEY_ACTIVE_IDS, HostSession.activeHosts.keys.toSet()).commit()
+        val editor = prefs.edit().putStringSet(KEY_ACTIVE_IDS, HostSession.activeHosts.keys.toSet())
+        HostSession.activeHosts.forEach { (id, host) -> editor.putBoolean("lan_$id", host.allowLan) }
+        editor.commit()
     }
 
     private fun updateNotification() {
