@@ -128,6 +128,7 @@ object HostSession {
 
     var initialized = false
         private set
+    var projectStorageAvailable by mutableStateOf(true)
 
     var engineVersion by mutableStateOf<String?>(null)
     var lanAccess by mutableStateOf(false)
@@ -167,6 +168,7 @@ object HostSession {
                 prefs.getString(KEY_PROJECTS, null)
             }
         }.onFailure { error ->
+            projectStorageAvailable = false
             hostError = "Could not read the saved project manifest: ${error.message ?: "unknown storage error"}"
             addLog("ERROR", hostError!!)
         }.getOrNull()
@@ -174,6 +176,7 @@ object HostSession {
         val loadedProjects = try {
             parseProjects(projectJson)
         } catch (error: Exception) {
+            projectStorageAvailable = false
             // Keep the original bytes available for recovery; never silently replace a bad
             // manifest with an empty project list.
             val backup = File(context.filesDir, "$PROJECT_MANIFEST.corrupt")
@@ -213,6 +216,9 @@ object HostSession {
     }
 
     fun persistProjects(context: Context) {
+        check(projectStorageAvailable) {
+            "Saved project data could not be loaded. Changes are disabled to protect the existing data."
+        }
         val arr = JSONArray()
         projects.forEach { p ->
             arr.put(
@@ -415,26 +421,24 @@ object HostSession {
 
     private fun parseProjects(json: String?): List<ProjectItem> {
         if (json.isNullOrBlank()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(json)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    add(
-                        ProjectItem(
-                            id = obj.getString("id"),
-                            name = obj.getString("name"),
-                            subtitle = obj.optString("subtitle", "Static site"),
-                            rootPath = obj.getString("rootPath"),
-                            port = obj.optInt("port", DEFAULT_PORT).coerceIn(1024, 65535),
-                            isBundled = obj.optBoolean("isBundled", false),
-                            runtimeKind = obj.optString("runtimeKind", "static"),
-                            databaseName = obj.optString("databaseName").takeIf { it.isNotBlank() }
-                        )
+        val arr = JSONArray(json)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                add(
+                    ProjectItem(
+                        id = obj.getString("id"),
+                        name = obj.getString("name"),
+                        subtitle = obj.optString("subtitle", "Static site"),
+                        rootPath = obj.getString("rootPath"),
+                        port = obj.optInt("port", DEFAULT_PORT).coerceIn(1024, 65535),
+                        isBundled = obj.optBoolean("isBundled", false),
+                        runtimeKind = obj.optString("runtimeKind", "static"),
+                        databaseName = obj.optString("databaseName").takeIf { it.isNotBlank() && it != "null" }
                     )
-                }
+                )
             }
-        }.getOrDefault(emptyList())
+        }
     }
 
     private fun parseProfiles(json: String?): List<DbProfile> {
