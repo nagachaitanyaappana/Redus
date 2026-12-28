@@ -109,6 +109,21 @@ private fun RedusApp(demoRootFile: File) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var copiedUrl by remember { mutableStateOf<String?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            HostSession.addLog("WARN", "Notification permission denied; hosting may be less visible in Android.")
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(copiedUrl) {
         if (copiedUrl != null) {
@@ -165,151 +180,55 @@ private fun RedusApp(demoRootFile: File) {
         if (HostSession.isBusy) return
         HostSession.isBusy = true
         HostSession.hostError = null
-        val allowLan = HostSession.lanAccess
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (project.isBundled && !HostSession.demoReady) {
-                        activity?.copyAssetFolder("demo", demoRootFile)
-                        HostSession.demoReady = true
-                    }
-                    if (!NativeBridge.isLoaded) {
-                        error("Rust native engine library is not loaded.")
-                    }
-                    if (project.runtimeKind == "rust_api") {
-                        val dbName = project.databaseName ?: error("Rust project has no attached SQLite database.")
-                        NativeBridge.startRustService(
-                            SqliteManager.databasePath(context, dbName),
-                            project.port,
-                            allowLan
-                        )
-                    } else {
-                        NativeBridge.startStaticHost(project.rootPath, project.port, allowLan)
-                    }
-                }.getOrElse { err ->
-                    "ERROR: ${err.message ?: "Native engine unavailable"}"
-                }
-            }
-            if (result.startsWith("ERROR:")) {
-                val errMsg = result.removePrefix("ERROR:").trim()
-                val friendly = if (errMsg.contains("Address already in use", ignoreCase = true) ||
-                    errMsg.contains("EADDRINUSE", ignoreCase = true)
-                ) {
-                    "Port ${project.port} is already in use. Change the project port in Projects."
-                } else {
-                    errMsg
-                }
-                HostSession.hostError = friendly
-                HostSession.addLog("ERROR", "Failed starting ${project.name}: $friendly")
-                showMessage(friendly)
-            } else {
-                val boundPort = result.substringAfterLast(':').toIntOrNull() ?: project.port
-                HostSession.activeHosts[project.id] = RunningHost(
-                    projectId = project.id,
-                    url = result,
-                    port = boundPort,
-                    allowLan = allowLan
-                )
-                HostSession.hostError = null
-                val modeLabel = if (allowLan) "LAN" else "private"
-                HostSession.addLog("INFO", "Started ${project.name} on :$boundPort ($modeLabel)")
-                showMessage("${project.name} live on :$boundPort")
-            }
-            HostSession.isBusy = false
+        runCatching {
+            RedusHostingService.startProject(context, project, HostSession.lanAccess)
+            HostSession.addLog("INFO", "Requested background hosting for ${project.name}")
+            showMessage("Starting ${project.name} in background…")
+        }.onFailure {
+            HostSession.hostError = it.message ?: "Could not start background hosting."
+            HostSession.addLog("ERROR", HostSession.hostError!!)
+            showMessage(HostSession.hostError!!)
         }
+        HostSession.isBusy = false
     }
 
     fun stopProject(project: ProjectItem) {
-        val running = HostSession.activeHosts[project.id] ?: return
         if (HostSession.isBusy) return
-        HostSession.isBusy = true
-        HostSession.hostError = null
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    if (NativeBridge.isLoaded) {
-                        if (project.runtimeKind == "rust_api") {
-                            NativeBridge.stopRustServiceOnPort(running.port)
-                        } else {
-                            NativeBridge.stopStaticHostOnPort(running.port)
-                        }
-                    }
-                }
-            }
-            HostSession.activeHosts.remove(project.id)
-            HostSession.addLog("INFO", "Stopped ${project.name} on :${running.port}")
-            HostSession.isBusy = false
-        }
+        RedusHostingService.stopProject(context, project.id)
+        showMessage("Stopping ${project.name}…")
     }
 
     fun stopAllServers() {
-        if (HostSession.isBusy || HostSession.activeHosts.isEmpty()) return
-        HostSession.isBusy = true
-        HostSession.hostError = null
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    if (NativeBridge.isLoaded) {
-                        NativeBridge.stopStaticHost()
-                        NativeBridge.stopRustService()
-                    }
-                }
-            }
-            val count = HostSession.activeHosts.size
-            HostSession.activeHosts.clear()
-            HostSession.addLog("INFO", "Stopped all $count running server(s)")
-            HostSession.isBusy = false
-        }
+        if (HostSession.isBusy) return
+        RedusHostingService.stopAll(context)
+        showMessage("Stopping all hosted services…")
     }
 
     fun startRustService(port: Int) {
         if (HostSession.isBusy) return
         HostSession.isBusy = true
-        val allowLan = HostSession.lanAccess
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (!NativeBridge.isLoaded) error("Rust native engine library is not loaded.")
-                    val dbName = "redus_rust_sandbox.db"
-                    if (dbName !in SqliteManager.listDatabases(context)) {
-                        SqliteManager.createDatabase(context, dbName.removeSuffix(".db"))
-                    }
-                    NativeBridge.startRustService(
-                        SqliteManager.databasePath(context, dbName),
-                        port,
-                        allowLan
-                    )
-                }.getOrElse { err ->
-                    "ERROR: ${err.message ?: "Could not start Rust service"}"
-                }
+        runCatching {
+            val dbName = "redus_rust_sandbox.db"
+            if (dbName !in SqliteManager.listDatabases(context)) {
+                SqliteManager.createDatabase(context, dbName.removeSuffix(".db"))
             }
-            if (result.startsWith("ERROR:")) {
-                val msg = result.removePrefix("ERROR:").trim()
-                HostSession.addLog("ERROR", "Rust API failed: $msg")
-                showMessage(msg)
-            } else {
-                HostSession.rustServiceUrl = result
-                HostSession.rustServicePort = result.substringAfterLast(':').toIntOrNull() ?: port
-                HostSession.addLog("INFO", "Started Rust API service on :${HostSession.rustServicePort}")
-                showMessage("Rust API live on :${HostSession.rustServicePort}")
-            }
-            HostSession.isBusy = false
+            RedusHostingService.startSandbox(
+                context,
+                SqliteManager.databasePath(context, dbName),
+                port,
+                HostSession.lanAccess
+            )
+            showMessage("Starting Rust API sandbox in background…")
+        }.onFailure {
+            HostSession.hostError = it.message ?: "Could not start Rust API sandbox."
+            showMessage(HostSession.hostError!!)
         }
+        HostSession.isBusy = false
     }
 
     fun stopRustService() {
-        if (HostSession.isBusy) return
-        HostSession.isBusy = true
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    if (NativeBridge.isLoaded) NativeBridge.stopRustServiceOnPort(HostSession.rustServicePort)
-                }
-            }
-            HostSession.rustServiceUrl = null
-            HostSession.addLog("INFO", "Stopped Rust API service")
-            HostSession.isBusy = false
-        }
+        RedusHostingService.stopSandbox(context)
+        showMessage("Stopping Rust API sandbox…")
     }
 
     val folderPicker = rememberLauncherForActivityResult(

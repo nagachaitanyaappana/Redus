@@ -17,29 +17,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,235 +46,110 @@ fun DashboardScreen(
     onCopyUrl: (String) -> Unit,
     onNavigate: (RedusTab) -> Unit
 ) {
-    val activeHosts = HostSession.activeHosts
-    val rustApiLive = HostSession.rustServiceUrl != null
-    val totalLive = activeHosts.size + if (rustApiLive) 1 else 0
-    val isLive = totalLive > 0
-    val lanAddresses = if (activeHosts.values.any { it.allowLan }) localIpv4Addresses() else emptyList()
-    var viewingFilesProject by remember { mutableStateOf<ProjectItem?>(null) }
+    val projects = HostSession.projects.toList()
+    val running = HostSession.activeHosts.toMap()
+    val engineReady = HostSession.engineVersion != null
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 640.dp),
+            modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            item { DashboardHeader(isLive = isLive, activeCount = totalLive) }
-
             item {
-                OverviewHeroCard(
-                    activeCount = totalLive,
-                    engineVersion = HostSession.engineVersion,
-                    projectCount = HostSession.projects.size
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Accent), contentAlignment = Alignment.Center) {
+                        Text("R", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("REDUS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                        Text("Hosting workspace", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                    StatusPill(
+                        label = if (engineReady) "READY" else "OFFLINE",
+                        containerColor = if (engineReady) AccentSoft else WarnSoft,
+                        borderColor = if (engineReady) AccentBorder else WarnBorder,
+                        contentColor = if (engineReady) AccentDark else WarnText,
+                        dotColor = if (engineReady) Accent else WarnText
+                    )
+                }
             }
-
-            if (rustApiLive) {
-                item {
-                    val apiUrl = HostSession.rustServiceUrl!!
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, LiveBorder),
-                        color = CardBg
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, HeroBorder)
+                ) {
+                    Column(
+                        Modifier.background(Brush.linearGradient(listOf(HeroTop, HeroBottom))).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(15.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Text("YOUR DEVICE. YOUR SERVERS.", color = Color(0xFFA5B4FC), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        Text(
+                            if (running.isEmpty()) "Everything starts here." else running.size.toString() + " projects running.",
+                            color = Color.White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text("Host static websites and Rust API projects directly from this device.", color = Color(0xFFCBD5E1), fontSize = 13.sp, lineHeight = 19.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile(projects.size.toString(), "PROJECTS", false, Modifier.weight(1f))
+                            MetricTile(running.size.toString(), "RUNNING", running.isNotEmpty(), Modifier.weight(1f))
+                        }
+                        Button(
+                            onClick = { onNavigate(RedusTab.PROJECTS) },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = HeroTop)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Rust backend API", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink)
-                                    Text("Embedded service · Port ${HostSession.rustServicePort}", fontSize = 11.sp, color = Muted)
-                                }
-                                StatusPill("API LIVE", LiveSoft, LiveBorder, LiveGreen, dotColor = LiveDot)
-                            }
-                            UrlActionRow(
-                                label = "HEALTH ENDPOINT",
-                                url = "$apiUrl/api/health",
-                                isCopied = copiedUrl == "$apiUrl/api/health",
-                                onCopy = { onCopyUrl("$apiUrl/api/health") },
-                                onOpen = { onOpenUrl("$apiUrl/api/health") }
-                            )
+                            PlusIcon(AccentDark, Modifier.size(15.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Manage projects", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
-
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (activeHosts.isNotEmpty()) "Running projects (${activeHosts.size})" else "Quick start",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Ink
-                    )
-                    if (activeHosts.size > 1) {
-                        TextButton(onClick = onStopAll, enabled = !HostSession.isBusy) {
-                            Text("Stop all", color = DangerText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Running projects", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (running.isNotEmpty()) TextButton(onClick = onStopAll) { Text("Stop all", color = DangerText) }
                 }
                 Spacer(Modifier.height(8.dp))
-
-                if (activeHosts.isEmpty()) {
-                    val primary = HostSession.projects.firstOrNull()
-                    if (primary != null) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.dp, BorderColor),
-                            color = CardBg
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(AccentSoft),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CodeIcon(color = Accent, modifier = Modifier.size(21.dp))
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(primary.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink)
-                                        Text("${primary.subtitle} · Port ${primary.port}", color = Muted, fontSize = 12.sp)
-                                    }
-                                    StatusPill("READY", AccentSoft, AccentBorder, AccentDark)
-                                }
-                                Button(
-                                    onClick = { onStartProject(primary) },
-                                    enabled = HostSession.engineVersion != null && !HostSession.isBusy,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                                ) {
-                                    if (HostSession.isBusy) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Starting…", fontWeight = FontWeight.SemiBold)
-                                    } else {
-                                        PlayIcon(color = Color.White, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Start on port ${primary.port}", fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
+                if (running.isEmpty()) {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = CardBg, border = BorderStroke(1.dp, BorderColor)) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(SubtleBg), contentAlignment = Alignment.Center) {
+                                PlayIcon(Muted, Modifier.size(15.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Nothing is running yet", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Start a project to see its URL and controls here.", color = Muted, fontSize = 12.sp)
                             }
                         }
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        activeHosts.entries.forEach { (projectId, host) ->
-                            val project = HostSession.projects.firstOrNull { it.id == projectId } ?: return@forEach
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.dp, LiveBorder),
-                                color = CardBg
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(LiveSoft),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CodeIcon(color = LiveGreen, modifier = Modifier.size(18.dp))
+                        running.forEach { entry ->
+                            val project = projects.firstOrNull { it.id == entry.key } ?: return@forEach
+                            val host = entry.value
+                            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = CardBg, border = BorderStroke(1.dp, LiveBorder)) {
+                                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(AccentSoft), contentAlignment = Alignment.Center) {
+                                            CodeIcon(Accent, Modifier.size(19.dp))
                                         }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(project.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                if (host.allowLan) "LAN · Port ${host.port}" else "Private · Port ${host.port}",
-                                                fontSize = 11.sp,
-                                                color = Muted
-                                            )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(project.name, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text((if (project.runtimeKind == "rust_api") "Rust API" else "Static site") + " · Port " + host.port, color = Muted, fontSize = 11.sp)
                                         }
-                                        StatusPill("LIVE", LiveSoft, LiveBorder, LiveGreen, dotColor = LiveDot)
+                                        StatusPill("LIVE", LiveSoft, LiveBorder, AccentDark, LiveDot)
                                     }
-                                    UrlActionRow(
-                                        label = if (project.runtimeKind == "rust_api") "API BASE URL" else "LOCAL ADDRESS",
-                                        url = host.url,
-                                        isCopied = copiedUrl == host.url,
-                                        onCopy = { onCopyUrl(host.url) },
-                                        onOpen = { onOpenUrl(host.url) }
-                                    )
-                                    if (host.allowLan && lanAddresses.isNotEmpty()) {
-                                        val lanUrl = "http://${lanAddresses.first()}:${host.port}"
-                                        UrlActionRow(
-                                            label = "LAN ADDRESS",
-                                            url = lanUrl,
-                                            isCopied = copiedUrl == lanUrl,
-                                            onCopy = { onCopyUrl(lanUrl) },
-                                            onOpen = { onOpenUrl(lanUrl) }
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Button(
-                                            onClick = { onOpenUrl(host.url) },
-                                            modifier = Modifier.weight(1f).height(42.dp),
-                                            shape = RoundedCornerShape(11.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                                        ) {
-                                            OpenIcon(color = Color.White, modifier = Modifier.size(13.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (project.runtimeKind == "rust_api") "Open API" else "Open site", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                    UrlActionRow(if (project.runtimeKind == "rust_api") "API BASE URL" else "LOCAL URL", host.url, copiedUrl == host.url, { onCopyUrl(host.url) }, { onOpenUrl(host.url) })
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { onOpenUrl(host.url) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                                            Text(if (project.runtimeKind == "rust_api") "Open API" else "Open site")
                                         }
-                                        OutlinedButton(
-                                            onClick = { viewingFilesProject = project },
-                                            modifier = Modifier.height(42.dp),
-                                            shape = RoundedCornerShape(11.dp),
-                                            border = BorderStroke(1.dp, BorderColor),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = SubtleBg,
-                                                contentColor = SecondaryInk
-                                            )
-                                        ) {
-                                            Text("Files", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onStopProject(project) },
-                                            enabled = !HostSession.isBusy,
-                                            modifier = Modifier.height(42.dp),
-                                            shape = RoundedCornerShape(11.dp),
-                                            border = BorderStroke(1.dp, DangerBorder),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = DangerSoft,
-                                                contentColor = DangerText
-                                            )
-                                        ) {
-                                            StopIcon(color = DangerText, modifier = Modifier.size(11.dp))
-                                            Spacer(Modifier.width(5.dp))
-                                            Text("Stop", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                                        Button(onClick = { onStopProject(project) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = DangerSoft, contentColor = DangerText)) {
+                                            Text("Stop")
                                         }
                                     }
                                 }
@@ -292,224 +158,57 @@ fun DashboardScreen(
                     }
                 }
             }
-
-            HostSession.hostError?.let { error ->
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = DangerSoft,
-                        border = BorderStroke(1.dp, DangerBorder)
-                    ) {
-                        Text(error, modifier = Modifier.padding(12.dp), color = DangerText, fontSize = 12.sp)
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Your projects", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { onNavigate(RedusTab.PROJECTS) }) { Text("View all") }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (projects.isEmpty()) {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = CardBg, border = BorderStroke(1.dp, BorderColor)) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Start with a project", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Import a website folder or create a Rust API project.", color = Muted, fontSize = 13.sp)
+                            Button(onClick = { onNavigate(RedusTab.PROJECTS) }, shape = RoundedCornerShape(12.dp)) { Text("Add your first project") }
+                        }
                     }
-                }
-            }
-
-            item {
-                SectionHeading(title = "Workspace tools")
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ShortcutTile(
-                        title = "Projects",
-                        subtitle = "${HostSession.projects.size} sites",
-                        modifier = Modifier.weight(1f),
-                        icon = { FolderIcon(color = Accent, modifier = Modifier.size(20.dp)) },
-                        onClick = { onNavigate(RedusTab.PROJECTS) }
-                    )
-                    ShortcutTile(
-                        title = "Databases",
-                        subtitle = "Optional SQLite",
-                        modifier = Modifier.weight(1f),
-                        icon = { DatabaseIcon(color = Accent, modifier = Modifier.size(20.dp)) },
-                        onClick = { onNavigate(RedusTab.DATABASES) }
-                    )
-                    ShortcutTile(
-                        title = "Runtimes",
-                        subtitle = "Device probe",
-                        modifier = Modifier.weight(1f),
-                        icon = { CpuIcon(color = Accent, modifier = Modifier.size(20.dp)) },
-                        onClick = { onNavigate(RedusTab.RUNTIMES) }
-                    )
-                }
-            }
-
-            item {
-                SectionHeading(title = "Recent activity", trailing = "${HostSession.logs.size} events")
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, BorderColor),
-                    color = CardBg
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        val previewLogs = HostSession.logs.take(4)
-                        if (previewLogs.isEmpty()) {
-                            Text("No activity yet.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
-                        } else {
-                            previewLogs.forEachIndexed { index, entry ->
-                                if (index > 0) HorizontalDivider(color = BorderColor.copy(alpha = 0.6f))
-                                LogRow(entry)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        projects.take(4).forEach { project ->
+                            val isRunning = running.containsKey(project.id)
+                            Surface(Modifier.fillMaxWidth().clickable { onNavigate(RedusTab.PROJECTS) }, shape = RoundedCornerShape(16.dp), color = CardBg, border = BorderStroke(1.dp, BorderColor)) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(SubtleBg), contentAlignment = Alignment.Center) {
+                                        if (project.runtimeKind == "rust_api") DatabaseIcon(Muted, Modifier.size(18.dp)) else CodeIcon(Muted, Modifier.size(18.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(project.name, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        Text((if (project.runtimeKind == "rust_api") "Rust API" else "Static website") + " · :" + project.port, color = Muted, fontSize = 11.sp)
+                                    }
+                                    Text(if (isRunning) "LIVE" else "READY", color = if (isRunning) AccentDark else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
                 }
             }
-
+            HostSession.hostError?.let { error ->
+                item {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = DangerSoft, border = BorderStroke(1.dp, DangerBorder)) {
+                        Text(error, Modifier.padding(13.dp), color = DangerText, fontSize = 12.sp)
+                    }
+                }
+            }
             item {
-                Text(
-                    text = "REDUS 0.1.0  ·  Multi-host Static, SPA & Rust API",
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    color = Muted,
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center
-                )
+                Text("RECENT ACTIVITY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = CardBg, border = BorderStroke(1.dp, BorderColor)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        val recent = HostSession.logs.take(5)
+                        if (recent.isEmpty()) Text("No activity yet.", Modifier.padding(vertical = 12.dp), color = Muted, fontSize = 12.sp)
+                        else recent.forEach { LogRow(it) }
+                    }
+                }
             }
         }
-    }
-
-    viewingFilesProject?.let { project ->
-        ProjectFilesDialog(
-            project = project,
-            onDismiss = { viewingFilesProject = null }
-        )
-    }
-}
-
-@Composable
-private fun DashboardHeader(isLive: Boolean, activeCount: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(Brush.linearGradient(listOf(Accent, AccentDark))),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("R", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("REDUS", fontSize = 11.sp, letterSpacing = 2.2.sp, fontWeight = FontWeight.ExtraBold, color = Accent, maxLines = 1)
-                Text("Developer workspace", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            StatusPill(
-                label = if (isLive) "$activeCount LIVE" else "IDLE",
-                containerColor = if (isLive) LiveSoft else SubtleBg,
-                borderColor = if (isLive) LiveBorder else BorderColor,
-                contentColor = if (isLive) LiveGreen else Muted,
-                dotColor = if (isLive) LiveDot else Color(0xFF94A3B8)
-            )
-        }
-        Text("Run multiple DB-less web apps concurrently on fixed ports.", color = Muted, fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun OverviewHeroCard(activeCount: Int, engineVersion: String?, projectCount: Int) {
-    val isLive = activeCount > 0
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, HeroBorder),
-        color = Color.Transparent
-    ) {
-        Column(
-            modifier = Modifier
-                .background(Brush.verticalGradient(listOf(HeroTop, HeroBottom)))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("HOSTING OVERVIEW", color = Color(0xFF93C5FD), fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
-                StatusPill(
-                    label = if (engineVersion != null) "ENGINE OK" else "OFFLINE",
-                    containerColor = if (engineVersion != null) Color(0xFF0B2E26) else Color(0xFF3A280A),
-                    borderColor = if (engineVersion != null) Color(0xFF145340) else Color(0xFF6B4712),
-                    contentColor = if (engineVersion != null) Color(0xFF6EE7B7) else Color(0xFFFCD34D),
-                    dotColor = if (engineVersion != null) LiveDot else Color(0xFFF59E0B)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = if (isLive) "$activeCount server(s) running" else "Workspace is ready",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = engineVersion ?: "Rust native engine not loaded",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricTile(projectCount.toString().padStart(2, '0'), "PROJECTS", highlighted = false, modifier = Modifier.weight(1f))
-                MetricTile(activeCount.toString().padStart(2, '0'), "ACTIVE HOSTS", highlighted = isLive, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShortcutTile(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = CardBg,
-        border = BorderStroke(1.dp, BorderColor)
-    ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(AccentSoft),
-                contentAlignment = Alignment.Center
-            ) { icon() }
-            Column {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink, maxLines = 1)
-                Text(subtitle, fontSize = 11.sp, color = Muted, maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-fun LogRow(entry: LogEntry) {
-    val dotColor = when (entry.level) {
-        "ERROR" -> DangerText
-        "WARN" -> WarnText
-        else -> LiveDot
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(dotColor))
-        Text(entry.timestamp, color = Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-        Text(entry.message, color = SecondaryInk, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
