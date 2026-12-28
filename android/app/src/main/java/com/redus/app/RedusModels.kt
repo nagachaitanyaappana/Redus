@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.util.AtomicFile
 import android.os.Build
 import android.os.StatFs
 import androidx.compose.runtime.getValue
@@ -119,7 +120,11 @@ object HostSession {
     private const val KEY_PROFILES = "db_profiles_json"
     private const val KEY_LAN = "lan_access"
     private const val KEY_DEFAULT_PORT = "default_port"
+    private const val PROJECT_MANIFEST = "redus-projects.json"
     const val DEFAULT_PORT = 8080
+
+    private fun projectManifest(context: Context): AtomicFile =
+        AtomicFile(File(context.filesDir, PROJECT_MANIFEST))
 
     var initialized = false
         private set
@@ -152,7 +157,34 @@ object HostSession {
             engineVersion = runCatching { NativeBridge.engineVersion() }.getOrNull()
         }
 
-        val loadedProjects = parseProjects(prefs.getString(KEY_PROJECTS, null))
+        // The atomic manifest is the canonical project store. Read legacy SharedPreferences
+        // only when migrating an installation that does not have the manifest yet.
+        val projectJson = runCatching {
+            val manifest = projectManifest(context)
+            if (manifest.baseFile.isFile) {
+                manifest.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else {
+                prefs.getString(KEY_PROJECTS, null)
+            }
+        }.onFailure { error ->
+            hostError = "Could not read the saved project manifest: ${error.message ?: "unknown storage error"}"
+            addLog("ERROR", hostError!!)
+        }.getOrNull()
+
+        val loadedProjects = try {
+            parseProjects(projectJson)
+        } catch (error: Exception) {
+            // Keep the original bytes available for recovery; never silently replace a bad
+            // manifest with an empty project list.
+            val backup = File(context.filesDir, "$PROJECT_MANIFEST.corrupt")
+            if (!backup.exists() && !projectJson.isNullOrBlank()) {
+                runCatching { backup.writeText(projectJson, Charsets.UTF_8) }
+            }
+            hostError = "Saved projects could not be decoded. The original manifest was preserved for recovery."
+            addLog("ERROR", hostError!!)
+            emptyList()
+        }
+
         projects.clear()
         val demo = loadedProjects.firstOrNull { it.isBundled }
             ?: ProjectItem(
@@ -164,8 +196,13 @@ object HostSession {
                 isBundled = true
             )
         projects.add(demo.copy(rootPath = demoRootPath))
+        // Do not discard project records just because their files are temporarily missing.
+        // Keeping the metadata visible is safer than making the user's project look deleted.
         loadedProjects.filterNot { it.isBundled }.forEach { project ->
-            if (File(project.rootPath).exists()) projects.add(project)
+            projects.add(project)
+            if (!File(project.rootPath).exists()) {
+                addLog("WARN", "Project folder missing for ${project.name}; project entry was retained.")
+            }
         }
 
         dbProfiles.clear()
@@ -190,10 +227,26 @@ object HostSession {
                     .put("databaseName", p.databaseName)
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_PROJECTS, arr.toString())
-            .apply()
+        val json = arr.toString()
+        val manifest = projectManifest(context)
+        var stream: java.io.FileOutputStream? = null
+        try {
+            stream = manifest.startWrite()
+            stream.write(json.toByteArray(Charsets.UTF_8))
+            manifest.finishWrite(stream)
+            stream = null
+
+            // Keep the previous preference value as a migration/compatibility backup.
+            check(
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_PROJECTS, json)
+                    .commit()
+            ) { "Project manifest was saved, but the compatibility backup could not be updated." }
+        } catch (error: Exception) {
+            if (stream != null) manifest.failWrite(stream)
+            throw error
+        }
     }
 
     fun persistSettings(context: Context) {
