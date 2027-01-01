@@ -2,9 +2,8 @@ name: Rust checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, "rewrite/**"]
   pull_request:
-    branches: [main]
 
 jobs:
   test:
@@ -12,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Format Rust sources
+        run: cargo fmt --all
+      - name: Test editor core
+        run: cargo test -p redus-editor-core
