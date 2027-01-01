@@ -2,8 +2,13 @@ name: Rust checks
 
 on:
   push:
-    branches: [main, "rewrite/**"]
+    branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: rust-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -12,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Format Rust sources
-        run: cargo fmt --all
+        with:
+          cache-on-failure: true
       - name: Test editor core
         run: cargo test -p redus-editor-core

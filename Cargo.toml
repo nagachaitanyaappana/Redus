@@ -10,3 +10,21 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 thiserror = "2"
+
+# Fast edit-compile cycles. Keep debug info off to reduce link time and disk use.
+[profile.dev]
+opt-level = 0
+debug = 0
+incremental = true
+
+[profile.test]
+opt-level = 0
+debug = 0
+incremental = true
+
+# Avoid expensive LTO during Android release builds; favor a compact binary.
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16
+strip = "symbols"
