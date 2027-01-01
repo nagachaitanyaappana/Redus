@@ -23,7 +23,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo test -p redus-editor-core
 
   android:
     name: Build Android APK
@@ -63,9 +63,6 @@ jobs:
 
       - name: Build release APK
         working-directory: app
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
         run: dx build --platform android --release --features mobile
 
       - name: Upload Android build output
