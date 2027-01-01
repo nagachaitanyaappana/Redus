@@ -3,7 +3,7 @@ use redus_editor_core::Document;
 
 const STARTER: &str = "fn main() {\n    println!(\"Hello from Redus!\");\n}\n";
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 struct FileTab {
     name: &'static str,
     language: &'static str,
@@ -42,7 +42,7 @@ pub fn App() -> Element {
                 div { class: "topbar-spacer" }
                 button { class: "icon-button", title: "Toggle explorer", onclick: move |_| explorer_open.set(!explorer_open()), "☷" }
                 button { class: "icon-button", title: "Find in file", onclick: move |_| search_open.set(!search_open()), "⌕" }
-                button { class: "save-button", onclick: move |_| saved.set(true), "Save" }
+                button { class: "save-button", disabled: true, title: "File persistence is not implemented yet", "Save" }
             }
             section { class: "workspace",
                 if explorer_open() {
@@ -113,7 +113,7 @@ pub fn App() -> Element {
                     footer { class: "statusbar",
                         span { "●  {active.language}" }
                         span { "{line_count} lines" }
-                        span { if saved() { "Saved" } else { "Unsaved changes" } }
+                        span { if saved() { "Sample file" } else { "Unsaved draft" } }
                     }
                 }
             }

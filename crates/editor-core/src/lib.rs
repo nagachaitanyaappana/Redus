@@ -47,18 +47,26 @@ impl Document {
         Ok(())
     }
 
+    /// Find non-overlapping matches. Case-insensitive matching is ASCII-folded;
+    /// returned offsets always refer to the original UTF-8 document.
     pub fn find(&self, query: &str, case_sensitive: bool) -> Vec<Range<usize>> {
         if query.is_empty() { return Vec::new(); }
-        let haystack = if case_sensitive { self.text.clone() } else { self.text.to_lowercase() };
-        let needle = if case_sensitive { query.to_owned() } else { query.to_lowercase() };
         let mut matches = Vec::new();
         let mut offset = 0;
-        while offset <= haystack.len() {
-            let Some(found) = haystack[offset..].find(&needle) else { break };
-            let start = offset + found;
-            let end = start + needle.len();
-            matches.push(start..end);
-            offset = end.max(start + 1);
+        while offset + query.len() <= self.text.len() {
+            let Some(end) = offset.checked_add(query.len()) else { break };
+            if self.text.is_char_boundary(offset) && self.text.is_char_boundary(end) {
+                let candidate = &self.text[offset..end];
+                let matched = if case_sensitive { candidate == query } else { candidate.eq_ignore_ascii_case(query) };
+                if matched {
+                    matches.push(offset..end);
+                    offset = end;
+                    continue;
+                }
+            }
+            let Some((relative, ch)) = self.text[offset..].char_indices().nth(1) else { break };
+            let _ = ch;
+            offset += relative;
         }
         matches
     }
@@ -89,10 +97,10 @@ mod tests {
     }
 
     #[test]
-    fn search_returns_byte_ranges() {
-        let doc = Document::new("Rust rust RUST");
-        assert_eq!(doc.find("rust", false), vec![0..4, 5..9, 10..14]);
-        assert_eq!(doc.find("Rust", true), vec![0..4]);
+    fn search_returns_offsets_in_original_utf8_text() {
+        let doc = Document::new("é Rust rust RUST");
+        assert_eq!(doc.find("rust", false), vec![3..7, 8..12, 13..17]);
+        assert_eq!(doc.find("Rust", true), vec![3..7]);
     }
 
     #[test]
