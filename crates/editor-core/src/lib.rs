@@ -64,8 +64,7 @@ impl Document {
                     continue;
                 }
             }
-            let Some((relative, ch)) = self.text[offset..].char_indices().nth(1) else { break };
-            let _ = ch;
+            let Some((relative, _)) = self.text[offset..].char_indices().nth(1) else { break };
             offset += relative;
         }
         matches
@@ -88,7 +87,7 @@ mod tests {
     #[test]
     fn edits_increment_revision_and_preserve_utf8() {
         let mut doc = Document::new("héllo");
-        doc.replace(1..2, "a").unwrap();
+        doc.replace(1..3, "a").unwrap();
         assert_eq!(doc.text(), "hallo");
         assert_eq!(doc.revision(), 1);
         assert_eq!(doc.replace(1..2, "é"), Ok(()));
